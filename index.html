@@ -131,10 +131,10 @@
       </div>
 
       <div class="flex items-center justify-between text-[11px] text-slate-500">
-        <span id="cloudSyncBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">
+        <button type="button" onclick="openGithubSyncModal()" id="cloudSyncBadge" class="inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-slate-100 hover:bg-slate-200/80 text-slate-700 font-medium cursor-pointer transition" title="点击配置 GitHub 仓库自动同步">
           <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
-          <span>本地模式</span>
-        </span>
+          <span>配置云端同步</span>
+        </button>
         <span id="sessionMediaStat" class="hidden lg:inline text-[10px] text-slate-400 truncate max-w-[110px]">本地流：0</span>
       </div>
     </div>
@@ -149,11 +149,13 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2.5">
             <h2 id="currentViewTitle" class="text-sm font-bold text-slate-900">KOL 采买批次</h2>
-            <span class="h-3.5 w-px bg-slate-200"></span>
-            <span id="summaryText" class="text-xs font-medium text-slate-500">加载中...</span>
+            <span id="summaryText" class="text-xs text-slate-500 font-medium"></span>
           </div>
-
-          <div id="editUtilityButtons" class="flex items-center gap-1.5">
+          <div id="editUtilityButtons" class="flex flex-wrap items-center gap-1.5">
+            <button type="button" id="btnPushGithub" onclick="pushWorkspaceToGithub(false)" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer transition shadow-2xs" title="将当前台账与预览图同步发布到 GitHub，同事刷新网址即可直接看到">
+              <i data-lucide="cloud-upload" class="w-3.5 h-3.5"></i>
+              <span>发布同步到网页</span>
+            </button>
             <label class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/80 hover:bg-indigo-100 text-indigo-700 font-semibold cursor-pointer transition">
               <i data-lucide="upload" class="w-3.5 h-3.5"></i>
               <span>导入台账</span>
@@ -453,74 +455,69 @@
   </div>
 
   <!-- =====================================================================
-       弹窗 4：云存储直连配置（支持 Cloudflare R2 / 阿里云 OSS / 腾讯云 COS / MinIO）
+       弹窗 5：GitHub 仓库直连云端同步配置（同事打开网址直接看预览图与网盘链接）
   ====================================================================== -->
-  <div id="storageConfigModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-2xs p-4">
+  <div id="githubSyncModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-2xs p-4">
     <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto pop-in">
       <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white z-10">
         <div>
-          <h2 class="text-base font-bold text-slate-900">对象云存储直连配置 (S3 协议)</h2>
-          <p class="text-[11px] text-slate-500 mt-0.5">支持 Cloudflare R2 (免费10GB) / 阿里云 OSS / 腾讯云 COS，上传后全员可直接播放与下载</p>
+          <h2 class="text-base font-bold text-slate-900">GitHub 网页直连同步配置</h2>
+          <p class="text-[11px] text-slate-500 mt-0.5">配置一次后，上传保存会自动更新仓库里的 data.json，同事打开网址无需导入即可直接看</p>
         </div>
-        <button type="button" onclick="closeStorageConfigModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
+        <button type="button" onclick="closeGithubSyncModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
 
-      <form id="storageConfigForm" onsubmit="handleSaveStorageConfig(event)" class="p-5 space-y-3.5 text-xs sm:text-sm">
-        <div class="rounded-xl bg-indigo-50/70 border border-indigo-100 p-3 text-[11px] text-indigo-900 space-y-1 leading-relaxed">
-          <p class="font-bold">快速开通提示（以 Cloudflare R2 免费版为例）：</p>
-          <p>1. 创建 R2 存储桶并开启「公开访问 (r2.dev 或自定义域名)」，将公开链接填到下方【公开访问域名】。</p>
-          <p>2. 在存储桶 CORS 策略中允许当前网页域名 <code>PUT / GET / HEAD</code> 请求，即可在浏览器直接上传视频。</p>
+      <form onsubmit="handleSaveGithubSyncConfig(event)" class="p-5 space-y-3.5 text-xs sm:text-sm">
+        <div class="rounded-xl bg-emerald-50/80 border border-emerald-200/80 p-3 text-[11px] text-emerald-900 space-y-1 leading-relaxed">
+          <p class="font-bold">工作原理（零服务器费用）：</p>
+          <p>1. 只需填写你部署本网页的 GitHub 仓库信息与 Token（仅保存在你自己的电脑浏览器里，不会泄露给同事）。</p>
+          <p>2. 每次你新增/编辑批次，系统自动把预览图和网盘链接推送到仓库 <code>data.json</code>；同事直接访问 GitHub Pages 网址就能看到最新内容。</p>
         </div>
 
         <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
-          <span class="text-xs font-semibold text-slate-800">启用云存储自动上传</span>
-          <input type="checkbox" id="cfgStorageEnabled" class="w-4 h-4 accent-indigo-600 rounded cursor-pointer" />
-        </div>
-
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">S3 API 接入点 (Endpoint URL) *</label>
-          <input id="cfgEndpoint" placeholder="例如：https://xxxx.r2.cloudflarestorage.com 或 https://oss-ap-southeast-1.aliyuncs.com" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          <span class="text-xs font-semibold text-slate-800">每次修改后自动同步到 GitHub</span>
+          <input type="checkbox" id="ghAutoSync" checked class="w-4 h-4 accent-emerald-600 rounded cursor-pointer" />
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">存储桶名称 (Bucket) *</label>
-            <input id="cfgBucket" placeholder="例如：kol-videos" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+            <label class="block text-xs font-semibold text-slate-600 mb-1">GitHub 用户名 / 组织名 *</label>
+            <input id="ghOwner" required placeholder="例如：zhangsan" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">区域 (Region)</label>
-            <input id="cfgRegion" value="auto" placeholder="R2 填 auto，OSS 填对应地域" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+            <label class="block text-xs font-semibold text-slate-600 mb-1">仓库名称 (Repo) *</label>
+            <input id="ghRepo" required placeholder="例如：kol-portfolio" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
           </div>
-        </div>
-
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">公开访问域名 (Public Base URL) *</label>
-          <input id="cfgPublicBaseUrl" placeholder="例如：https://pub-xxxx.r2.dev 或 https://cdn.yourdomain.com" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">Access Key ID *</label>
-            <input id="cfgAccessKeyId" placeholder="输入 Access Key ID" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+            <label class="block text-xs font-semibold text-slate-600 mb-1">分支名称 (Branch)</label>
+            <input id="ghBranch" value="main" placeholder="默认 main" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-600 mb-1">Secret Access Key *</label>
-            <input id="cfgSecretAccessKey" type="password" placeholder="输入 Secret Access Key" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+            <label class="block text-xs font-semibold text-slate-600 mb-1">数据文件路径</label>
+            <input id="ghFilePath" value="data.json" placeholder="默认 data.json" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
           </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">GitHub Personal Access Token (需勾选 repo / Contents 读写权限) *</label>
+          <input id="ghToken" type="password" required placeholder="ghp_xxxxxxxxxxxx 或 github_pat_xxxxxxxx" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
         </div>
 
         <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-          <button type="button" onclick="clearStorageConfig()" class="px-3 py-1.5 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 cursor-pointer">
+          <button type="button" onclick="clearGithubSyncConfig()" class="px-3 py-1.5 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 cursor-pointer">
             清空配置
           </button>
           <div class="flex items-center gap-2">
-            <button type="button" onclick="closeStorageConfigModal()" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer">
+            <button type="button" onclick="closeGithubSyncModal()" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer">
               取消
             </button>
-            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer">
-              保存配置
+            <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer">
+              保存并立即同步
             </button>
           </div>
         </div>
@@ -546,13 +543,21 @@
     </div>
   </div>
 
-  <!-- Toast 提示 -->
-  <div id="toast" class="fixed bottom-5 right-5 z-[70] hidden items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-lg pop-in">
-    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
-    <span id="toastText">已完成</span>
+  <!-- 轻提示 Toast -->
+  <div id="toast" class="fixed bottom-5 right-5 z-[70] hidden items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl">
+    <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+    <span id="toastText">操作成功</span>
   </div>
 
   <script>
+    function safeRenderIcons() {
+      try {
+        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+          window.lucide.createIcons();
+        }
+      } catch (_) {}
+    }
+
     /**
      * =======================================================================
      * 1. 状态管理、存储持久化（保留原有 STORAGE_KEY 与 IndexedDB 结构）
@@ -560,6 +565,7 @@
      */
     const STORAGE_KEY = 'kol_batch_workspace_v2';
     const STORAGE_CFG_KEY = 'kol_s3_storage_cfg_v1';
+    const GITHUB_CFG_KEY = 'kol_github_sync_cfg_v1';
     const IDB_NAME = 'KolWorkspaceMediaDB';
     const IDB_STORE = 'videoBlobs';
 
@@ -731,14 +737,266 @@
       if (typeof window.__syncWorkspaceToCloud === 'function') {
         window.__syncWorkspaceToCloud(state.data);
       }
+      scheduleGithubAutoPush();
     }
 
     /**
-     * IndexedDB 本地视频大文件缓存（刷新后恢复本地播放与打包下载）
+     * =======================================================================
+     * 1.5 GitHub 仓库直连同步（自动写入仓库 data.json，刷新与同事访问自动加载）
+     * =======================================================================
      */
-    function openMediaDb() {
+    let githubPushTimer = null;
+    let isGithubPushing = false;
+
+    function getGithubSyncConfig() {
+      try {
+        const raw = localStorage.getItem(GITHUB_CFG_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (_) {}
+
+      // 自动从当前 GitHub Pages 域名推断 owner 与 repo（如 https://user.github.io/repo/）
+      try {
+        const host = window.location.hostname || '';
+        const pathParts = (window.location.pathname || '').split('/').filter(Boolean);
+        if (host.endsWith('.github.io')) {
+          return {
+            autoSync: true,
+            owner: host.replace('.github.io', ''),
+            repo: pathParts[0] || '',
+            branch: 'main',
+            filePath: 'data.json',
+            token: ''
+          };
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function updateGithubSyncBadge(statusText = null, tone = 'default') {
+      const badge = document.getElementById('cloudSyncBadge');
+      if (!badge) return;
+      const cfg = getGithubSyncConfig();
+      const hasToken = Boolean(cfg && cfg.owner && cfg.repo && cfg.token);
+
+      if (statusText) {
+        const dotColor = tone === 'ok' ? 'bg-emerald-500' : tone === 'busy' ? 'bg-amber-500 animate-pulse' : tone === 'err' ? 'bg-rose-500' : 'bg-slate-400';
+        const bgStyle = tone === 'ok' ? 'bg-emerald-50 text-emerald-700' : tone === 'busy' ? 'bg-amber-50 text-amber-700' : tone === 'err' ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-700';
+        badge.className = `inline-flex items-center gap-1.5 px-2 py-1 rounded-full ${bgStyle} font-medium cursor-pointer transition`;
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${dotColor}"></span><span>${escapeHtml(statusText)}</span>`;
+        return;
+      }
+
+      if (hasToken) {
+        badge.className = 'inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-medium cursor-pointer transition';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><span>GitHub 已连接</span>';
+      } else {
+        badge.className = 'inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-slate-100 hover:bg-slate-200/80 text-slate-700 font-medium cursor-pointer transition';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span><span>配置云端同步</span>';
+      }
+    }
+
+    function openGithubSyncModal() {
+      const cfg = getGithubSyncConfig() || {};
+      document.getElementById('ghAutoSync').checked = cfg.autoSync !== false;
+      document.getElementById('ghOwner').value = cfg.owner || '';
+      document.getElementById('ghRepo').value = cfg.repo || '';
+      document.getElementById('ghBranch').value = cfg.branch || 'main';
+      document.getElementById('ghFilePath').value = cfg.filePath || 'data.json';
+      document.getElementById('ghToken').value = cfg.token || '';
+      const modal = document.getElementById('githubSyncModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      safeRenderIcons();
+    }
+
+    function closeGithubSyncModal() {
+      const modal = document.getElementById('githubSyncModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    async function handleSaveGithubSyncConfig(event) {
+      event.preventDefault();
+      const cfg = {
+        autoSync: document.getElementById('ghAutoSync').checked,
+        owner: document.getElementById('ghOwner').value.trim(),
+        repo: document.getElementById('ghRepo').value.trim(),
+        branch: document.getElementById('ghBranch').value.trim() || 'main',
+        filePath: document.getElementById('ghFilePath').value.trim().replace(/^\/+/, '') || 'data.json',
+        token: document.getElementById('ghToken').value.trim()
+      };
+      localStorage.setItem(GITHUB_CFG_KEY, JSON.stringify(cfg));
+      updateGithubSyncBadge();
+      closeGithubSyncModal();
+      await pushWorkspaceToGithub(false);
+    }
+
+    function clearGithubSyncConfig() {
+      localStorage.removeItem(GITHUB_CFG_KEY);
+      updateGithubSyncBadge();
+      closeGithubSyncModal();
+      showToast('已清空 GitHub 同步配置');
+    }
+
+    function scheduleGithubAutoPush() {
+      const cfg = getGithubSyncConfig();
+      if (!cfg || !cfg.autoSync || !cfg.owner || !cfg.repo || !cfg.token) return;
+      clearTimeout(githubPushTimer);
+      githubPushTimer = setTimeout(() => {
+        pushWorkspaceToGithub(true);
+      }, 1400);
+    }
+
+    function utf8ToBase64(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) {
+        bin += String.fromCharCode(bytes[i]);
+      }
+      return btoa(bin);
+    }
+
+    async function pushWorkspaceToGithub(isSilent = false) {
+      const cfg = getGithubSyncConfig();
+      if (!cfg || !cfg.owner || !cfg.repo || !cfg.token) {
+        if (!isSilent) openGithubSyncModal();
+        return;
+      }
+      if (isGithubPushing) return;
+      isGithubPushing = true;
+      updateGithubSyncBadge('同步中...', 'busy');
+
+      try {
+        const apiUrl = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${cfg.filePath}`;
+        const headers = {
+          'Authorization': `Bearer ${cfg.token}`,
+          'Accept': 'application/vnd.github+json',
+          'Content-Type': 'application/json'
+        };
+
+        // 1. 先获取当前文件 sha（若文件已存在）
+        let existingSha = '';
+        const getRes = await fetch(`${apiUrl}?ref=${encodeURIComponent(cfg.branch || 'main')}&t=${Date.now()}`, { headers });
+        if (getRes.ok) {
+          const meta = await getRes.json();
+          existingSha = meta.sha || '';
+        }
+
+        // 2. 组装公开展示友好的快照（保留所有预览图、统一文案与网盘链接）
+        const payloadObj = {
+          updatedAt: new Date().toISOString(),
+          version: 'v2',
+          data: {
+            mode: 'public',
+            batches: state.data.batches,
+            agencies: state.data.agencies
+          }
+        };
+        const contentBase64 = utf8ToBase64(JSON.stringify(payloadObj));
+
+        const body = {
+          message: `chore: sync kol batches (${new Date().toISOString().slice(0, 16)})`,
+          content: contentBase64,
+          branch: cfg.branch || 'main'
+        };
+        if (existingSha) body.sha = existingSha;
+
+        const putRes = await fetch(apiUrl, {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify(body)
+        });
+
+        if (!putRes.ok) {
+          const errJson = await putRes.json().catch(() => ({}));
+          throw new Error(errJson.message || `HTTP ${putRes.status}`);
+        }
+
+        updateGithubSyncBadge('已同步到网页', 'ok');
+        if (!isSilent) {
+          showToast('已发布到 GitHub！同事打开或刷新网页即可直接看到全部预览图与网盘链接');
+        }
+      } catch (err) {
+        console.error('GitHub 同步失败:', err);
+        updateGithubSyncBadge('同步失败', 'err');
+        if (!isSilent) {
+          showToast(`同步失败：${err.message || '请检查 Token 权限与仓库名'}`);
+        }
+      } finally {
+        isGithubPushing = false;
+      }
+    }
+
+    /**
+     * 页面打开或刷新时，自动拉取同源 ./data.json（同事免登录免导入直接看最新预览图与网盘直链）
+     */
+    async function loadRemotePublishedDataOnBoot() {
+      const cfg = getGithubSyncConfig();
+      const hasOwnerToken = Boolean(cfg && cfg.token);
+      const localRaw = localStorage.getItem(STORAGE_KEY);
+      const hasLocalUserData = Boolean(localRaw && localRaw.length > 50);
+
+      // 若当前访问者是操作者本人且本地已有数据，优先保留本地编辑态并后台校验
+      if (hasOwnerToken && hasLocalUserData) {
+        updateGithubSyncBadge();
+        return;
+      }
+
+      try {
+        const res = await fetch(`./data.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const parsed = await res.json();
+        const incoming = parsed.data || parsed;
+        if (incoming && Array.isArray(incoming.batches) && incoming.batches.length > 0) {
+          state.data = {
+            mode: hasOwnerToken ? (state.data.mode || 'edit') : 'public',
+            batches: incoming.batches,
+            agencies: Array.isArray(incoming.agencies) ? incoming.agencies : state.data.agencies
+          };
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
+          } catch (_) {}
+          setMode(state.data.mode);
+          render();
+          updateGithubSyncBadge('已加载最新台账', 'ok');
+        }
+      } catch (_) {
+        // 本地双击打开 file:// 或仓库尚未生成 data.json 时静默跳过
+      }
+    }
+
+    function getStorageConfig() {
+      try {
+        const raw = localStorage.getItem(STORAGE_CFG_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function getPlayableMediaUrls(vid) {
+      if (!vid) return { mainUrl: '', rawUrl: '' };
+      const cached = sessionMediaMap.get(vid.id) || {};
+      return {
+        mainUrl: cached.mainUrl || vid.mainUrl || '',
+        rawUrl: cached.rawUrl || vid.rawUrl || ''
+      };
+    }
+
+    function isValidVideoFileName(name) {
+      return /\.(mp4|mov|webm|m4v|mkv)$/i.test(String(name || '')) && !String(name || '').startsWith('._');
+    }
+
+    function getMimeByFileName(name) {
+      const lower = String(name || '').toLowerCase();
+      if (lower.endsWith('.mov')) return 'video/quicktime';
+      if (lower.endsWith('.webm')) return 'video/webm';
+      return 'video/mp4';
+    }
+
+    function openMediaIdb() {
       return new Promise((resolve, reject) => {
-        if (!window.indexedDB) return reject(new Error('IndexedDB unavailable'));
+        if (!window.indexedDB) return reject(new Error('No IndexedDB'));
         const req = indexedDB.open(IDB_NAME, 1);
         req.onupgradeneeded = () => {
           const db = req.result;
@@ -752,134 +1010,59 @@
     }
 
     async function persistMediaBlob(videoId, track, blob) {
-      if (!videoId || !blob) return;
       try {
-        const db = await openMediaDb();
-        const tx = db.transaction(IDB_STORE, 'readwrite');
-        tx.objectStore(IDB_STORE).put(blob, `${videoId}:${track}`);
+        const db = await openMediaIdb();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(blob, `${videoId}:${track}`);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
       } catch (_) {}
     }
 
     async function deletePersistedMedia(videoId) {
-      if (!videoId) return;
       try {
-        const db = await openMediaDb();
-        const tx = db.transaction(IDB_STORE, 'readwrite');
-        const store = tx.objectStore(IDB_STORE);
-        store.delete(`${videoId}:main`);
-        store.delete(`${videoId}:raw`);
+        const db = await openMediaIdb();
+        await new Promise((resolve) => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          const store = tx.objectStore(IDB_STORE);
+          store.delete(`${videoId}:main`);
+          store.delete(`${videoId}:raw`);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
       } catch (_) {}
     }
 
     async function hydrateMediaFromIndexedDb() {
       try {
-        const db = await openMediaDb();
+        const db = await openMediaIdb();
         const tx = db.transaction(IDB_STORE, 'readonly');
         const store = tx.objectStore(IDB_STORE);
-        const allKeysReq = store.getAllKeys();
-        allKeysReq.onsuccess = () => {
-          const keys = allKeysReq.result || [];
+        const keysReq = store.getAllKeys();
+        keysReq.onsuccess = () => {
+          const keys = keysReq.result || [];
           if (!keys.length) return;
-          let restoredCount = 0;
           let pending = keys.length;
-          keys.forEach((key) => {
-            const getReq = store.get(key);
+          keys.forEach((k) => {
+            const getReq = store.get(k);
             getReq.onsuccess = () => {
               const blob = getReq.result;
-              if (blob instanceof Blob && typeof key === 'string') {
-                const [vidId, track] = key.split(':');
+              if (blob instanceof Blob && typeof k === 'string') {
+                const [vidId, track] = k.split(':');
                 const entry = sessionMediaMap.get(vidId) || { mainUrl: '', rawUrl: '' };
-                if (track === 'raw' && !entry.rawUrl) {
-                  entry.rawUrl = URL.createObjectURL(blob);
-                  restoredCount++;
-                } else if (track === 'main' && !entry.mainUrl) {
-                  entry.mainUrl = URL.createObjectURL(blob);
-                  restoredCount++;
-                }
+                entry[track === 'raw' ? 'rawUrl' : 'mainUrl'] = URL.createObjectURL(blob);
                 sessionMediaMap.set(vidId, entry);
               }
-              pending--;
-              if (pending === 0 && restoredCount > 0) {
-                render();
-              }
+              if (--pending === 0) render();
             };
             getReq.onerror = () => {
-              pending--;
+              if (--pending === 0) render();
             };
           });
         };
       } catch (_) {}
-    }
-
-    function getPlayableMediaUrls(vid) {
-      if (!vid) return { mainUrl: '', rawUrl: '' };
-      const local = sessionMediaMap.get(vid.id) || {};
-      return {
-        mainUrl: local.mainUrl || vid.mainUrl || '',
-        rawUrl: local.rawUrl || vid.rawUrl || ''
-      };
-    }
-
-    function updateVideoCaption(batchId, videoId, val) {
-      const batch = state.data.batches.find(b => b.id === batchId);
-      if (!batch) return;
-      const vid = (batch.videos || []).find(v => v.id === videoId);
-      if (!vid) return;
-      vid.caption = val;
-      saveWorkspaceData();
-    }
-
-    function changeSingleVideoReuse(batchId, videoId, delta) {
-      const batch = state.data.batches.find(b => b.id === batchId);
-      if (!batch) return;
-      const vid = (batch.videos || []).find(v => v.id === videoId);
-      if (!vid) return;
-      vid.reuseCount = Math.max(0, (Number(vid.reuseCount) || 0) + delta);
-      saveWorkspaceData();
-      if (detailState.batchId === batchId) {
-        renderBatchDetailModal();
-        lucide.createIcons();
-      }
-      render();
-    }
-
-    function toggleSingleVideoHasRaw(batchId, videoId, checked) {
-      const batch = state.data.batches.find(b => b.id === batchId);
-      if (!batch) return;
-      const vid = (batch.videos || []).find(v => v.id === videoId);
-      if (!vid) return;
-      vid.hasRaw = Boolean(checked);
-      if (checked) batch.hasRaw = true;
-      saveWorkspaceData();
-      if (detailState.batchId === batchId) {
-        renderBatchDetailModal();
-        lucide.createIcons();
-      }
-      render();
-    }
-
-    function isValidVideoFileName(name) {
-      if (!name || name.startsWith('__MACOSX') || name.split('/').pop().startsWith('.')) return false;
-      return /\.(mp4|mov|webm|m4v|avi|mkv)$/i.test(name);
-    }
-
-    function getMimeByFileName(name) {
-      const lower = (name || '').toLowerCase();
-      if (lower.endsWith('.mov')) return 'video/quicktime';
-      if (lower.endsWith('.webm')) return 'video/webm';
-      return 'video/mp4';
-    }
-
-    /**
-     * S3 对象云存储配置与直传辅助函数
-     */
-    function getStorageConfig() {
-      try {
-        const raw = localStorage.getItem(STORAGE_CFG_KEY);
-        return raw ? JSON.parse(raw) : null;
-      } catch (_) {
-        return null;
-      }
     }
 
     function isCloudStorageReady() {
@@ -910,7 +1093,7 @@
       document.getElementById('cfgSecretAccessKey').value = cfg.secretAccessKey || '';
       document.getElementById('storageConfigModal').classList.remove('hidden');
       document.getElementById('storageConfigModal').classList.add('flex');
-      lucide.createIcons();
+      safeRenderIcons();
     }
 
     function closeStorageConfigModal() {
@@ -1112,9 +1295,9 @@
           const sampleTimes = ratios.map(r => Math.min(Math.max(0.35, dur * r), Math.max(0.2, dur - 0.15)));
 
           const canvas = document.createElement('canvas');
-          const targetW = 240;
+          const targetW = 160;
           const ratio = video.videoHeight && video.videoWidth ? video.videoHeight / video.videoWidth : 16 / 9;
-          const targetH = Math.max(160, Math.min(420, Math.round(targetW * ratio)));
+          const targetH = Math.max(120, Math.min(280, Math.round(targetW * ratio)));
           canvas.width = targetW;
           canvas.height = targetH;
           const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -1147,7 +1330,7 @@
               const score = scoreVideoFrameForPortrait(ctx, targetW, targetH);
               if (score > bestScore) {
                 bestScore = score;
-                bestDataUrl = canvas.toDataURL('image/jpeg', 0.76);
+                bestDataUrl = canvas.toDataURL('image/jpeg', 0.62);
               }
             } catch (_) {}
           }
@@ -1381,7 +1564,7 @@
       }
 
       if (state.activeTab === 'agencies') {
-        summaryEl.textContent = `共 ${state.data.agencies.length} 位合作中介 / 达人`;
+        if (summaryEl) summaryEl.textContent = `共 ${state.data.agencies.length} 位合作中介 / 达人`;
         renderAgenciesView(container, isEdit);
       } else {
         const list = getFilteredBatches();
@@ -1389,13 +1572,15 @@
         const totalReuse = list.reduce((acc, b) => acc + (Number(b.reuseCount) || 0), 0);
         const totalCost = list.reduce((acc, b) => acc + (Number(b.costUsd) || 0), 0);
 
-        summaryEl.textContent = isEdit && state.activeTab === 'kol'
-          ? `${list.length} 个批次 · 共 ${totalVideos} 条视频 · 复用 ${totalReuse} 次 · 采买 $${totalCost.toLocaleString()}`
-          : `${list.length} 个批次 · 共 ${totalVideos} 条视频 · 复用 ${totalReuse} 次`;
+        if (summaryEl) {
+          summaryEl.textContent = isEdit && state.activeTab === 'kol'
+            ? `${list.length} 个批次 · 共 ${totalVideos} 条视频 · 复用 ${totalReuse} 次 · 采买 $${totalCost.toLocaleString()}`
+            : `${list.length} 个批次 · 共 ${totalVideos} 条视频 · 复用 ${totalReuse} 次`;
+        }
 
         renderBatchesView(container, list, isEdit);
       }
-      lucide.createIcons();
+      safeRenderIcons();
     }
 
     function toggleExpandBatch(batchId) {
@@ -1474,9 +1659,14 @@
                   ${isEdit ? `<button type="button" onclick="changeBatchReuse('${batch.id}', 1)" class="w-5 h-5 rounded-md bg-white hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">+</button>` : ''}
                 </div>
 
-                <button type="button" onclick="downloadBatchZip('${batch.id}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer">
+                <button type="button" onclick="downloadBatchMainZip('${batch.id}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer" title="仅打包下载上传的视频">
                   <i data-lucide="archive" class="w-3.5 h-3.5"></i>
-                  <span>打包下载</span>
+                  <span>下载成片 ZIP</span>
+                </button>
+
+                <button type="button" onclick="downloadBatchRawZip('${batch.id}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold cursor-pointer" title="仅打包下载原视频">
+                  <i data-lucide="film" class="w-3.5 h-3.5"></i>
+                  <span>下载原视频 ZIP</span>
                 </button>
 
                 <button type="button" onclick="openBatchDetail('${batch.id}')" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer">
@@ -1510,6 +1700,7 @@
             ` : ''}
 
             <!-- 视频缩略图网格 -->
+            <!-- 视频缩略图网格（仅展示上传的视频） -->
             <div class="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-8 lg:grid-cols-10 gap-2">
               ${visibleVideos.map((vid, idx) => {
                 const urls = getPlayableMediaUrls(vid);
@@ -1523,7 +1714,6 @@
                     <img src="${vid.thumbUrl || makeDemoThumb('#' + (idx + 1), vid.fileName)}" alt="" class="w-full h-full object-cover group-hover:scale-105 transition duration-200" />
                     <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/25"></div>
                     <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/60 text-white text-[10px] font-bold">#${idx + 1}</span>
-                    ${vid.hasRaw ? `<span class="absolute top-1 right-1 px-1 py-0.5 rounded bg-emerald-500/90 text-white text-[9px] font-bold">原</span>` : ''}
                     <div class="absolute bottom-1 left-1 right-1 flex items-center justify-between text-[10px] text-white/90">
                       <span>${vid.durationSec || 12}s</span>
                       ${hasPlayable ? `<span class="w-4 h-4 rounded-full bg-indigo-600/90 flex items-center justify-center"><i data-lucide="play" class="w-2.5 h-2.5 fill-white"></i></span>` : ''}
@@ -1661,7 +1851,7 @@
 
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-      lucide.createIcons();
+      safeRenderIcons();
     }
 
     function closeBatchModal() {
@@ -1915,7 +2105,7 @@
       const modal = document.getElementById('batchDetailModal');
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-      lucide.createIcons();
+      safeRenderIcons();
     }
 
     function closeBatchDetailModal() {
@@ -1931,7 +2121,13 @@
       detailState.activeVideoId = videoId;
       detailState.playTrack = 'main';
       renderBatchDetailModal();
-      lucide.createIcons();
+      safeRenderIcons();
+    }
+
+    function switchDetailTrack(track) {
+      detailState.playTrack = track;
+      renderBatchDetailModal();
+      safeRenderIcons();
     }
 
     function switchDetailTrack(track) {
@@ -1946,6 +2142,26 @@
       batch.batchCaption = val;
       saveWorkspaceData();
       render();
+    }
+
+    function updateVideoCaption(batchId, videoId, val) {
+      const batch = state.data.batches.find(b => b.id === batchId);
+      if (!batch) return;
+      const vid = (batch.videos || []).find(v => v.id === videoId);
+      if (!vid) return;
+      vid.caption = val;
+      saveWorkspaceData();
+    }
+
+    function changeSingleVideoReuse(batchId, videoId, delta) {
+      const batch = state.data.batches.find(b => b.id === batchId);
+      if (!batch) return;
+      const vid = (batch.videos || []).find(v => v.id === videoId);
+      if (!vid) return;
+      vid.reuseCount = Math.max(0, (Number(vid.reuseCount) || 0) + delta);
+      saveWorkspaceData();
+      renderBatchDetailModal();
+      safeRenderIcons();
     }
 
     async function handleSingleVideoTrackUpload(batchId, videoId, track, fileList) {
@@ -1988,7 +2204,7 @@
       saveWorkspaceData();
       renderBatchDetailModal();
       render();
-      lucide.createIcons();
+      safeRenderIcons();
       showToast(track === 'main' ? '成片视频已更新' : '原视频已上传关联');
     }
 
@@ -2029,9 +2245,13 @@
                 <span>重抽人物封面</span>
               </button>
             ` : ''}
-            <button type="button" onclick="downloadBatchZip('${batch.id}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer">
+            <button type="button" onclick="downloadBatchMainZip('${batch.id}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer">
               <i data-lucide="archive" class="w-3.5 h-3.5"></i>
-              <span>打包下载 ZIP</span>
+              <span>下载成片 ZIP</span>
+            </button>
+            <button type="button" onclick="downloadBatchRawZip('${batch.id}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold cursor-pointer">
+              <i data-lucide="film" class="w-3.5 h-3.5"></i>
+              <span>下载原视频 ZIP</span>
             </button>
             <button type="button" onclick="closeBatchDetailModal()" class="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
               <i data-lucide="x" class="w-4 h-4"></i>
@@ -2046,10 +2266,10 @@
             <div class="flex items-center justify-between gap-2 pb-2">
               <div class="inline-flex bg-slate-900 p-1 rounded-xl border border-slate-800 text-xs">
                 <button type="button" onclick="switchDetailTrack('main')" class="px-3 py-1 rounded-lg font-semibold cursor-pointer ${detailState.playTrack === 'main' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}">
-                  成片视频
+                  上传的视频
                 </button>
                 <button type="button" onclick="switchDetailTrack('raw')" class="px-3 py-1 rounded-lg font-semibold cursor-pointer ${detailState.playTrack === 'raw' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'}">
-                  原视频 ${activeVid && activeVid.hasRaw ? '✓' : ''}
+                  原视频
                 </button>
               </div>
               <span class="text-xs text-slate-400 truncate max-w-[180px]">#${activeIdx + 1} ${escapeHtml(activeVid ? activeVid.fileName : '')}</span>
@@ -2065,7 +2285,7 @@
                   ${isEdit && activeVid ? `
                     <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer">
                       <i data-lucide="upload" class="w-3.5 h-3.5"></i>
-                      <span>${detailState.playTrack === 'raw' ? '上传此条原视频' : '上传此条成片视频'}</span>
+                      <span>${detailState.playTrack === 'raw' ? '上传此条原视频' : '上传此条视频'}</span>
                       <input type="file" accept="video/*" onchange="handleSingleVideoTrackUpload('${batch.id}', '${activeVid.id}', '${detailState.playTrack}', this.files)" class="hidden" />
                     </label>
                   ` : ''}
@@ -2074,25 +2294,16 @@
             </div>
 
             <!-- 底部快速操作 -->
-            ${activeVid ? `
-              <div class="pt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <label class="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
-                  <input type="checkbox" ${activeVid.hasRaw ? 'checked' : ''} ${!isEdit ? 'disabled' : ''} onchange="toggleSingleVideoHasRaw('${batch.id}', '${activeVid.id}', this.checked)" class="accent-emerald-500 rounded" />
-                  <span>标记有原视频</span>
+            ${activeVid && isEdit ? `
+              <div class="pt-3 flex items-center justify-end gap-1.5 text-xs">
+                <label class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">
+                  替换视频
+                  <input type="file" accept="video/*" onchange="handleSingleVideoTrackUpload('${batch.id}', '${activeVid.id}', 'main', this.files)" class="hidden" />
                 </label>
-
-                ${isEdit ? `
-                  <div class="flex items-center gap-1.5">
-                    <label class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">
-                      替换成片
-                      <input type="file" accept="video/*" onchange="handleSingleVideoTrackUpload('${batch.id}', '${activeVid.id}', 'main', this.files)" class="hidden" />
-                    </label>
-                    <label class="px-2.5 py-1 rounded-lg bg-emerald-900/70 hover:bg-emerald-800 text-emerald-200 cursor-pointer">
-                      上传原视频
-                      <input type="file" accept="video/*" onchange="handleSingleVideoTrackUpload('${batch.id}', '${activeVid.id}', 'raw', this.files)" class="hidden" />
-                    </label>
-                  </div>
-                ` : ''}
+                <label class="px-2.5 py-1 rounded-lg bg-emerald-900/70 hover:bg-emerald-800 text-emerald-200 cursor-pointer">
+                  上传原视频
+                  <input type="file" accept="video/*" onchange="handleSingleVideoTrackUpload('${batch.id}', '${activeVid.id}', 'raw', this.files)" class="hidden" />
+                </label>
               </div>
             ` : ''}
           </div>
@@ -2148,7 +2359,6 @@
                           <p class="text-xs font-bold text-slate-900 truncate">${escapeHtml(vid.fileName)}</p>
                           <div class="flex items-center gap-1 shrink-0">
                             ${u.mainUrl ? `<span class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-semibold">可播</span>` : ''}
-                            ${vid.hasRaw ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-semibold">原视频</span>` : ''}
                             <span class="text-[11px] text-slate-400">${vid.durationSec || 12}s</span>
                           </div>
                         </div>
@@ -2181,16 +2391,14 @@
     }
 
     /**
-     * 一键打包下载整批次视频（成片 + 原视频 + 文案明细 TXT）
+     * 分别打包下载：仅上传的视频（成片 + 文案明细 TXT）
      */
-    async function downloadBatchZip(batchId) {
+    async function downloadBatchMainZip(batchId) {
       const batch = state.data.batches.find(b => b.id === batchId);
       if (!batch) return;
 
-      showToast('正在打包批次文件，请稍候...');
+      showToast('正在打包上传的视频，请稍候...');
       const zip = new JSZip();
-      const mainFolder = zip.folder('成片视频');
-      const rawFolder = zip.folder('原视频');
 
       const lines = [
         `批次名称：${batch.batchName}`,
@@ -2208,21 +2416,13 @@
         const vid = videos[i];
         const urls = getPlayableMediaUrls(vid);
         const cap = (vid.caption || '').trim() || (batch.batchCaption || '').trim() || '（无文案）';
-        lines.push(`${i + 1}. ${vid.fileName} | 复用:${vid.reuseCount || 0}次 | 原视频:${vid.hasRaw ? '有' : '无'} | 文案:${cap}`);
+        lines.push(`${i + 1}. ${vid.fileName} | 复用:${vid.reuseCount || 0}次 | 文案:${cap}`);
 
         if (urls.mainUrl) {
           try {
             const resp = await fetch(urls.mainUrl);
             const blob = await resp.blob();
-            mainFolder.file(vid.fileName || `video_${i + 1}.mp4`, blob);
-            fetchedFiles++;
-          } catch (_) {}
-        }
-        if (urls.rawUrl) {
-          try {
-            const resp = await fetch(urls.rawUrl);
-            const blob = await resp.blob();
-            rawFolder.file(vid.rawFileName || `RAW_${vid.fileName || `video_${i + 1}.mp4`}`, blob);
+            zip.file(vid.fileName || `video_${i + 1}.mp4`, blob);
             fetchedFiles++;
           } catch (_) {}
         }
@@ -2233,11 +2433,51 @@
       const a = document.createElement('a');
       const baseName = (batch.batchName || 'batch').replace(/\.zip$/i, '');
       a.href = URL.createObjectURL(outBlob);
-      a.download = `${baseName}_打包导出.zip`;
+      a.download = `${baseName}_上传视频.zip`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 
-      showToast(fetchedFiles > 0 ? `打包完成（含 ${fetchedFiles} 个视频文件及文案明细）` : '已导出批次文案明细（当前批次暂无本地视频流）');
+      showToast(fetchedFiles > 0 ? `成片打包完成（共 ${fetchedFiles} 个视频文件）` : '已导出文案明细（当前批次暂无可导出的视频文件）');
+    }
+
+    /**
+     * 分别打包下载：仅原视频
+     */
+    async function downloadBatchRawZip(batchId) {
+      const batch = state.data.batches.find(b => b.id === batchId);
+      if (!batch) return;
+
+      showToast('正在打包原视频，请稍候...');
+      const zip = new JSZip();
+      let fetchedRaw = 0;
+      const videos = batch.videos || [];
+
+      for (let i = 0; i < videos.length; i++) {
+        const vid = videos[i];
+        const urls = getPlayableMediaUrls(vid);
+        if (!urls.rawUrl) continue;
+        try {
+          const resp = await fetch(urls.rawUrl);
+          const blob = await resp.blob();
+          zip.file(vid.rawFileName || `RAW_${vid.fileName || `video_${i + 1}.mp4`}`, blob);
+          fetchedRaw++;
+        } catch (_) {}
+      }
+
+      if (fetchedRaw === 0) {
+        showToast('当前批次暂无可导出的原视频文件');
+        return;
+      }
+
+      const outBlob = await zip.generateAsync({ type: 'blob' });
+      const a = document.createElement('a');
+      const baseName = (batch.batchName || 'batch').replace(/\.zip$/i, '');
+      a.href = URL.createObjectURL(outBlob);
+      a.download = `${baseName}_原视频.zip`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+
+      showToast(`原视频打包完成（共 ${fetchedRaw} 个原视频文件）`);
     }
 
     /**
@@ -2266,7 +2506,7 @@
       }
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-      lucide.createIcons();
+      safeRenderIcons();
     }
 
     function closeAgencyModal() {
@@ -2425,10 +2665,12 @@
 
     window.addEventListener('DOMContentLoaded', () => {
       updateStorageBadgeUI();
+      updateGithubSyncBadge();
       setMode(state.data.mode || 'edit');
       syncFilterUI();
       render();
       hydrateMediaFromIndexedDb();
+      loadRemotePublishedDataOnBoot();
     });
   </script>
 </body>
