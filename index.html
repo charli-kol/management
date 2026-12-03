@@ -1,0 +1,2435 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KOL 批次素材与二剪视频工作台</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+
+    .card-hover {
+      transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+    }
+
+    .card-hover:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 26px -12px rgba(15, 23, 42, 0.12);
+      border-color: #cbd5e1;
+    }
+
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .pop-in {
+      animation: popIn 0.18s ease-out forwards;
+    }
+
+    /* 细腻滚动条 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col lg:flex-row bg-slate-50/80">
+  <!-- 左侧导航栏（桌面端固定侧栏，移动端顶部自适应） -->
+  <aside class="w-full lg:w-60 xl:w-64 shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 lg:sticky lg:top-0 lg:h-screen flex flex-col justify-between z-30">
+    <div class="p-3.5 sm:p-4 space-y-4">
+      <!-- 品牌标识 + 主上传入口 -->
+      <div class="flex items-center justify-between lg:justify-start gap-2.5">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+            <i data-lucide="layers" class="w-4 h-4"></i>
+          </div>
+          <h1 class="text-sm font-bold tracking-tight text-slate-900 truncate">KOL 素材工作台</h1>
+        </div>
+
+        <button
+          id="btnPrimaryActionMobile"
+          onclick="openBatchModal()"
+          class="lg:hidden px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1 shadow-xs transition cursor-pointer shrink-0"
+        >
+          <i data-lucide="folder-up" class="w-3.5 h-3.5"></i>
+          <span id="btnPrimaryLabelMobile">+ 上传批次</span>
+        </button>
+      </div>
+
+      <!-- 桌面端主操作按钮 -->
+      <button
+        id="btnPrimaryAction"
+        onclick="openBatchModal()"
+        class="hidden lg:flex w-full px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold items-center justify-center gap-1.5 shadow-xs transition cursor-pointer"
+      >
+        <i data-lucide="folder-up" class="w-4 h-4"></i>
+        <span id="btnPrimaryLabel">+ 上传批次 (ZIP)</span>
+      </button>
+
+      <!-- 模块导航 -->
+      <nav class="flex lg:flex-col gap-1 bg-slate-100 lg:bg-transparent p-1 lg:p-0 rounded-xl">
+        <button
+          id="tab-kol"
+          onclick="switchTab('kol')"
+          class="flex-1 lg:flex-none flex items-center justify-center lg:justify-start gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-50 text-indigo-700 transition cursor-pointer"
+        >
+          <i data-lucide="video" class="w-4 h-4 shrink-0"></i>
+          <span>KOL 采买批次</span>
+        </button>
+        <button
+          id="tab-remix"
+          onclick="switchTab('remix')"
+          class="flex-1 lg:flex-none flex items-center justify-center lg:justify-start gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition cursor-pointer"
+        >
+          <i data-lucide="scissors" class="w-4 h-4 shrink-0"></i>
+          <span>二剪视频批次</span>
+        </button>
+        <button
+          id="tab-agencies"
+          onclick="switchTab('agencies')"
+          class="flex-1 lg:flex-none flex items-center justify-center lg:justify-start gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition cursor-pointer"
+        >
+          <i data-lucide="users" class="w-4 h-4 shrink-0"></i>
+          <span>中介档案</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- 侧边栏底部：视图模式与状态 -->
+    <div class="px-3.5 pb-3.5 lg:p-4 lg:border-t border-slate-100 flex lg:flex-col items-center lg:items-stretch justify-between gap-2.5">
+      <div class="grid grid-cols-2 bg-slate-100 p-1 rounded-xl border border-slate-200/80 w-44 lg:w-full">
+        <button
+          id="btnModeEdit"
+          onclick="setMode('edit')"
+          class="px-2 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-2xs transition cursor-pointer"
+        >
+          内部运营
+        </button>
+        <button
+          id="btnModePublic"
+          onclick="setMode('public')"
+          class="px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer"
+        >
+          对外展示
+        </button>
+      </div>
+
+      <div class="flex items-center justify-between text-[11px] text-slate-500">
+        <span id="cloudSyncBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">
+          <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+          <span>本地模式</span>
+        </span>
+        <span id="sessionMediaStat" class="hidden lg:inline text-[10px] text-slate-400 truncate max-w-[110px]">本地流：0</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 右侧主内容区 -->
+  <div class="flex-1 min-w-0 flex flex-col">
+    <!-- 顶部筛选与操作栏（双层整齐对齐结构，彻底告别折行错位） -->
+    <header id="filterBar" class="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-6 py-3">
+      <div class="max-w-7xl mx-auto space-y-2.5 text-xs">
+        <!-- 第一层：当前视图标题 + 数据统计 + 台账操作 -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <h2 id="currentViewTitle" class="text-sm font-bold text-slate-900">KOL 采买批次</h2>
+            <span class="h-3.5 w-px bg-slate-200"></span>
+            <span id="summaryText" class="text-xs font-medium text-slate-500">加载中...</span>
+          </div>
+
+          <div id="editUtilityButtons" class="flex items-center gap-1.5">
+            <label class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50/80 hover:bg-indigo-100 text-indigo-700 font-semibold cursor-pointer transition">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+              <span>导入台账</span>
+              <input type="file" accept=".json,application/json" onchange="importBackupJson(this.files)" class="hidden" />
+            </label>
+            <button onclick="exportBackupJson()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium cursor-pointer transition">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>导出台账</span>
+            </button>
+            <button onclick="requestRestoreDefault()" class="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 hover:text-slate-700 font-medium cursor-pointer transition">
+              恢复示例
+            </button>
+          </div>
+        </div>
+
+        <!-- 第二层：紧凑筛选轨道（仅在批次视图显示） -->
+        <div id="batchFilterGroup" class="flex flex-wrap items-center gap-2 pt-0.5">
+          <!-- 搜索框置前 -->
+          <div class="relative flex-1 min-w-[200px] max-w-xs">
+            <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input
+              id="searchInput"
+              type="text"
+              oninput="handleSearch(this.value)"
+              placeholder="搜批次名、中介或文案..."
+              class="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-100/90 border border-slate-200/60 focus:bg-white focus:border-indigo-500 focus:outline-none text-xs transition"
+            />
+          </div>
+
+          <!-- 产品 App 下拉筛选 -->
+          <div class="inline-flex items-center gap-1.5 bg-slate-100/90 border border-slate-200/60 rounded-xl px-2.5 py-1">
+            <span class="text-[11px] font-medium text-slate-400">产品</span>
+            <select
+              id="selectFilterApp"
+              onchange="setFilter('app', this.value)"
+              class="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer pr-1"
+            >
+              <option value="ALL">全部产品</option>
+              <option value="Habi">Habi</option>
+              <option value="Higo">Higo</option>
+              <option value="Funup">Funup</option>
+              <option value="Nivi">Nivi</option>
+              <option value="Layla">Layla</option>
+            </select>
+          </div>
+
+          <!-- 地区分段胶囊 -->
+          <div class="inline-flex items-center gap-0.5 bg-slate-100/90 border border-slate-200/60 p-0.5 rounded-xl">
+            <span class="px-2 text-[11px] font-medium text-slate-400">地区</span>
+            <button data-region="ALL" onclick="setFilter('region', 'ALL')" class="filter-region px-2 py-1 rounded-lg font-semibold bg-white text-slate-900 shadow-2xs cursor-pointer">全部</button>
+            <button data-region="AR" onclick="setFilter('region', 'AR')" class="filter-region px-2 py-1 rounded-lg font-medium text-slate-600 hover:text-slate-900 cursor-pointer">AR</button>
+            <button data-region="TR" onclick="setFilter('region', 'TR')" class="filter-region px-2 py-1 rounded-lg font-medium text-slate-600 hover:text-slate-900 cursor-pointer">TR</button>
+            <button data-region="ES" onclick="setFilter('region', 'ES')" class="filter-region px-2 py-1 rounded-lg font-medium text-slate-600 hover:text-slate-900 cursor-pointer">ES</button>
+          </div>
+
+          <!-- 视频形式分段胶囊 -->
+          <div class="inline-flex items-center gap-0.5 bg-slate-100/90 border border-slate-200/60 p-0.5 rounded-xl">
+            <span class="px-2 text-[11px] font-medium text-slate-400">形式</span>
+            <button data-fmt="ALL" onclick="setFilter('fmt', 'ALL')" class="filter-fmt px-2 py-1 rounded-lg font-semibold bg-white text-slate-900 shadow-2xs cursor-pointer">全部</button>
+            <button data-fmt="口播" onclick="setFilter('fmt', '口播')" class="filter-fmt px-2 py-1 rounded-lg font-medium text-slate-600 hover:text-slate-900 cursor-pointer">口播</button>
+            <button data-fmt="对口型" onclick="setFilter('fmt', '对口型')" class="filter-fmt px-2 py-1 rounded-lg font-medium text-slate-600 hover:text-slate-900 cursor-pointer">对口型</button>
+          </div>
+
+          <!-- 原视频下拉筛选 -->
+          <div class="inline-flex items-center gap-1.5 bg-slate-100/90 border border-slate-200/60 rounded-xl px-2.5 py-1">
+            <span class="text-[11px] font-medium text-slate-400">原视频</span>
+            <select
+              id="selectFilterRaw"
+              onchange="setFilter('raw', this.value)"
+              class="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none cursor-pointer pr-1"
+            >
+              <option value="ALL">全部状态</option>
+              <option value="HAS">有原视频</option>
+              <option value="NONE">无原视频</option>
+            </select>
+          </div>
+
+          <!-- 重置筛选快捷按钮 -->
+          <button
+            id="btnResetFilters"
+            type="button"
+            onclick="resetAllFilters()"
+            class="hidden px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50 cursor-pointer transition"
+          >
+            清空筛选
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 主内容区 -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5">
+      <div id="mainContainer" class="space-y-4"></div>
+    </main>
+  </div>
+
+  <!-- =====================================================================
+       弹窗 1：新建 / 编辑 批次（支持 ZIP 批量自动解压 + 原视频 ZIP 上传）
+  ====================================================================== -->
+  <div id="batchModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-2xs p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto pop-in">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white z-10">
+        <h2 id="batchModalTitle" class="text-base font-bold text-slate-900">上传新批次</h2>
+        <button type="button" onclick="closeBatchModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="batchForm" onsubmit="handleSaveBatch(event)" class="p-5 space-y-4 text-xs sm:text-sm">
+        <input type="hidden" id="editBatchId" value="" />
+        <input type="hidden" id="batchCategory" value="kol" />
+
+        <!-- 批次归属切换（KOL 采买 vs 二剪视频） -->
+        <div id="batchCategoryTabs" class="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+          <button type="button" id="catBtn-kol" onclick="setBatchCategory('kol')" class="py-1.5 rounded-lg text-xs font-semibold bg-white text-indigo-700 shadow-2xs cursor-pointer">
+            KOL 采买批次
+          </button>
+          <button type="button" id="catBtn-remix" onclick="setBatchCategory('remix')" class="py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer">
+            二剪视频批次
+          </button>
+        </div>
+
+        <!-- 1. 上传成片 ZIP / 视频文件 -->
+        <div class="space-y-1.5">
+          <label class="block text-xs font-semibold text-slate-700">1. 上传成片压缩包 (.zip) 或多选视频文件</label>
+          <div
+            ondragover="event.preventDefault(); this.classList.add('border-indigo-500', 'bg-indigo-50/50');"
+            ondragleave="this.classList.remove('border-indigo-500', 'bg-indigo-50/50');"
+            ondrop="handleDropBatchFiles(event, 'main')"
+            class="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-4 text-center transition"
+          >
+            <p class="text-xs font-semibold text-slate-800">拖拽成片 .zip 包到此处，或点击下方选择文件</p>
+            <p class="text-[11px] text-slate-500 mt-1">自动识别包内 MP4 / MOV / WebM，生成每条首帧封面与时长</p>
+            <div class="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+              <label class="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer shadow-2xs">
+                选择成片 ZIP / 视频
+                <input type="file" accept=".zip,application/zip,video/*" multiple onchange="handlePickBatchFiles(this.files, 'main')" class="hidden" />
+              </label>
+            </div>
+            <p id="mainZipProgress" class="text-[11px] font-medium text-indigo-600 mt-2"></p>
+          </div>
+        </div>
+
+        <!-- 2. 基础台账信息 -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">产品 App *</label>
+            <select name="appName" id="fieldAppName" class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500">
+              <option value="Habi">Habi</option>
+              <option value="Higo">Higo</option>
+              <option value="Funup">Funup</option>
+              <option value="Nivi">Nivi</option>
+              <option value="Layla">Layla</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">地区 *</label>
+            <select name="region" id="fieldRegion" class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500">
+              <option value="AR">AR (阿语区)</option>
+              <option value="TR">TR (土语区)</option>
+              <option value="ES">ES (西语区)</option>
+              <option value="Global">Global</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">视频形式 *</label>
+            <select name="videoFormat" id="fieldVideoFormat" class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500">
+              <option value="口播">口播</option>
+              <option value="对口型">对口型</option>
+              <option value="口播+对口型">口播 + 对口型</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-semibold text-slate-600 mb-1">批次名称 / ZIP 文件名 *</label>
+            <input name="batchName" id="fieldBatchName" required placeholder="例如：islam-美女对口型12条260723.zip" class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">产出日期</label>
+            <input name="producedDate" id="fieldProducedDate" type="date" class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          </div>
+        </div>
+
+        <!-- KOL 采买专属字段 -->
+        <div id="kolOnlyFields" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">合作中介 / 达人</label>
+            <input name="agencyName" id="fieldAgencyName" placeholder="例如：islam / vedat" class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">采买金额 (USD)</label>
+            <input name="costUsd" id="fieldCostUsd" type="number" min="0" step="1" value="1000" class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">已复用次数</label>
+            <input name="reuseCount" id="fieldReuseCount" type="number" min="0" step="1" value="0" class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          </div>
+        </div>
+
+        <!-- 3. 本批统一文案（选填） -->
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">
+            本批统一文案 <span class="font-normal text-slate-400">(选填 · 整批所有视频自动共用，单条仍支持微调)</span>
+          </label>
+          <textarea
+            name="batchCaption"
+            id="fieldBatchCaption"
+            rows="2"
+            placeholder="在此输入整批视频共用的口播脚本或推广文案（非必填）..."
+            class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"
+          ></textarea>
+        </div>
+
+        <!-- 4. 原视频状态与配套原视频 ZIP -->
+        <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input type="checkbox" id="fieldHasRaw" class="w-4 h-4 accent-emerald-600 rounded" />
+              <span class="text-xs font-semibold text-slate-800">本批次包含原视频 / 母片素材</span>
+            </label>
+            <label class="px-3 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold cursor-pointer">
+              + 上传原视频 ZIP
+              <input type="file" accept=".zip,application/zip,video/*" multiple onchange="handlePickBatchFiles(this.files, 'raw')" class="hidden" />
+            </label>
+          </div>
+          <p id="rawZipProgress" class="text-[11px] text-slate-500">可选：上传配套原视频 ZIP 包（按序号或同名自动关联到每条视频）</p>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">云盘整包链接（选填 · 方便发给别人看时直接获取原片/高清包）</label>
+          <input name="driveUrl" id="fieldDriveUrl" type="url" placeholder="粘贴 Google Drive / 飞书云文档 / 阿里云盘共享链接（选填）" class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">批次备注（如订单号、原视频说明等）</label>
+          <input name="notes" id="fieldNotes" placeholder="例如：APLBX_20260914001 · 有原视频，关门动作开头辨识度高" class="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+        </div>
+
+        <div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+          <button type="button" onclick="closeBatchModal()" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer">
+            取消
+          </button>
+          <button type="submit" id="btnSubmitBatch" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer shadow-xs">
+            保存批次
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       弹窗 2：批次详情、逐条视频管理、文案填写与成片/原视频对比播放器
+  ====================================================================== -->
+  <div id="batchDetailModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/65 backdrop-blur-2xs p-2 sm:p-4">
+    <div id="batchDetailContainer" class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-6xl h-[92vh] flex flex-col overflow-hidden pop-in"></div>
+  </div>
+
+  <!-- =====================================================================
+       弹窗 3：中介档案新增/编辑
+  ====================================================================== -->
+  <div id="agencyModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-2xs p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md pop-in">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 id="agencyModalTitle" class="text-base font-bold text-slate-900">新增中介 / 达人档案</h2>
+        <button onclick="closeAgencyModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="agencyForm" onsubmit="handleSaveAgency(event)" class="p-5 space-y-3.5 text-xs sm:text-sm">
+        <input type="hidden" id="editAgencyId" value="" />
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">中介 / 达人名称 *</label>
+          <input name="name" id="agName" required placeholder="例如：islam / vedat / mahao" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">合作地区</label>
+            <input name="region" id="agRegion" value="AR / TR" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">擅长形式</label>
+            <input name="skillFormat" id="agSkill" value="口播 / 对口型" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">合作备注</label>
+          <textarea name="notes" id="agNotes" rows="3" placeholder="记录交付质量、是否提供原视频与文案等" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"></textarea>
+        </div>
+        <div class="pt-2 flex justify-end gap-2">
+          <button type="button" onclick="closeAgencyModal()" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold cursor-pointer">保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       弹窗 4：云存储直连配置（支持 Cloudflare R2 / 阿里云 OSS / 腾讯云 COS / MinIO）
+  ====================================================================== -->
+  <div id="storageConfigModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-2xs p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto pop-in">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white z-10">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">对象云存储直连配置 (S3 协议)</h2>
+          <p class="text-[11px] text-slate-500 mt-0.5">支持 Cloudflare R2 (免费10GB) / 阿里云 OSS / 腾讯云 COS，上传后全员可直接播放与下载</p>
+        </div>
+        <button type="button" onclick="closeStorageConfigModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="storageConfigForm" onsubmit="handleSaveStorageConfig(event)" class="p-5 space-y-3.5 text-xs sm:text-sm">
+        <div class="rounded-xl bg-indigo-50/70 border border-indigo-100 p-3 text-[11px] text-indigo-900 space-y-1 leading-relaxed">
+          <p class="font-bold">快速开通提示（以 Cloudflare R2 免费版为例）：</p>
+          <p>1. 创建 R2 存储桶并开启「公开访问 (r2.dev 或自定义域名)」，将公开链接填到下方【公开访问域名】。</p>
+          <p>2. 在存储桶 CORS 策略中允许当前网页域名 <code>PUT / GET / HEAD</code> 请求，即可在浏览器直接上传视频。</p>
+        </div>
+
+        <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+          <span class="text-xs font-semibold text-slate-800">启用云存储自动上传</span>
+          <input type="checkbox" id="cfgStorageEnabled" class="w-4 h-4 accent-indigo-600 rounded cursor-pointer" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">S3 API 接入点 (Endpoint URL) *</label>
+          <input id="cfgEndpoint" placeholder="例如：https://xxxx.r2.cloudflarestorage.com 或 https://oss-ap-southeast-1.aliyuncs.com" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">存储桶名称 (Bucket) *</label>
+            <input id="cfgBucket" placeholder="例如：kol-videos" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">区域 (Region)</label>
+            <input id="cfgRegion" value="auto" placeholder="R2 填 auto，OSS 填对应地域" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">公开访问域名 (Public Base URL) *</label>
+          <input id="cfgPublicBaseUrl" placeholder="例如：https://pub-xxxx.r2.dev 或 https://cdn.yourdomain.com" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Access Key ID *</label>
+            <input id="cfgAccessKeyId" placeholder="输入 Access Key ID" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Secret Access Key *</label>
+            <input id="cfgSecretAccessKey" type="password" placeholder="输入 Secret Access Key" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500" />
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+          <button type="button" onclick="clearStorageConfig()" class="px-3 py-1.5 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 cursor-pointer">
+            清空配置
+          </button>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="closeStorageConfigModal()" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer">
+              取消
+            </button>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer">
+              保存配置
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 确认弹窗 -->
+  <div id="confirmModal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-slate-900/50 backdrop-blur-2xs p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-sm p-5 space-y-4 pop-in">
+      <div>
+        <h3 id="confirmTitle" class="text-sm font-bold text-slate-900">确认操作</h3>
+        <p id="confirmDesc" class="text-xs text-slate-600 mt-1 leading-relaxed"></p>
+      </div>
+      <div class="flex items-center justify-end gap-2">
+        <button onclick="closeConfirmModal()" class="px-3.5 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer">
+          取消
+        </button>
+        <button id="confirmBtn" class="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer">
+          确定
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 提示 -->
+  <div id="toast" class="fixed bottom-5 right-5 z-[70] hidden items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-lg pop-in">
+    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+    <span id="toastText">已完成</span>
+  </div>
+
+  <script>
+    /**
+     * =======================================================================
+     * 1. 状态管理、存储持久化（保留原有 STORAGE_KEY 与 IndexedDB 结构）
+     * =======================================================================
+     */
+    const STORAGE_KEY = 'kol_batch_workspace_v2';
+    const STORAGE_CFG_KEY = 'kol_s3_storage_cfg_v1';
+    const IDB_NAME = 'KolWorkspaceMediaDB';
+    const IDB_STORE = 'videoBlobs';
+
+    const sessionMediaMap = new Map();
+    const expandedBatches = new Set();
+    let draftMainVideos = [];
+    let draftRawVideos = [];
+
+    const detailState = {
+      batchId: null,
+      activeVideoId: null,
+      playTrack: 'main'
+    };
+
+    function makeDemoThumb(title, sub, c1 = '#334155', c2 = '#0f172a') {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="320" viewBox="0 0 240 320">
+        <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs>
+        <rect width="240" height="320" fill="url(#g)"/>
+        <circle cx="120" cy="118" r="34" fill="rgba(255,255,255,0.14)"/>
+        <path d="M68 238 C68 192, 172 192, 172 238" fill="rgba(255,255,255,0.12)"/>
+        <text x="120" y="274" font-family="sans-serif" font-size="13" font-weight="700" fill="#f8fafc" text-anchor="middle">${escapeHtml(title)}</text>
+        <text x="120" y="294" font-family="sans-serif" font-size="11" fill="#94a3b8" text-anchor="middle">${escapeHtml(sub)}</text>
+      </svg>`;
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+
+    function buildDefaultData() {
+      const makeDemoVideos = (prefix, count, app, fmt, hasRaw) =>
+        Array.from({ length: count }, (_, idx) => ({
+          id: `${prefix}-v${idx + 1}`,
+          fileName: `${prefix}_${String(idx + 1).padStart(2, '0')}.mp4`,
+          mainUrl: '',
+          durationSec: 15 + (idx % 9),
+          format: fmt,
+          caption: '',
+          hasRaw,
+          rawFileName: hasRaw ? `RAW_${prefix}_${String(idx + 1).padStart(2, '0')}.mp4` : '',
+          rawUrl: '',
+          reuseCount: 0,
+          thumbUrl: makeDemoThumb(`# ${String(idx + 1).padStart(2, '0')} 示例`, `${app} · ${fmt}`, '#334155', '#0f172a')
+        }));
+
+      return {
+        mode: 'edit',
+        batches: [
+          {
+            id: 'batch-1',
+            category: 'kol',
+            appName: 'Habi',
+            region: 'AR',
+            videoFormat: '对口型',
+            producedDate: '2026-07-23',
+            batchName: 'islam-美女对口型12条260723.zip',
+            agencyName: 'islam',
+            costUsd: 1000,
+            reuseCount: 2,
+            hasRaw: true,
+            batchCaption: 'تعال دردش معنا لايف الآن على Habi واكتشف أصدقاء جدد في منطقتك!',
+            driveUrl: '',
+            notes: 'APLBX_20260810007 · 含原视频与阿语文案',
+            videos: makeDemoVideos('habi_ar_islam', 12, 'Habi', '对口型', true)
+          },
+          {
+            id: 'batch-2',
+            category: 'kol',
+            appName: 'Higo',
+            region: 'TR',
+            videoFormat: '口播',
+            producedDate: '2026-08-05',
+            batchName: 'higo-tr-vedat手持口播10条.zip',
+            agencyName: 'vedat',
+            costUsd: 850,
+            reuseCount: 1,
+            hasRaw: false,
+            batchCaption: 'Higo ile yeni insanlarla tanışmak çok kolay, hemen indir ve sohbete başla!',
+            driveUrl: '',
+            notes: 'BX2026080190 · 真人手持口播',
+            videos: makeDemoVideos('higo_tr_vedat', 10, 'Higo', '口播', false)
+          },
+          {
+            id: 'batch-3',
+            category: 'kol',
+            appName: 'Nivi',
+            region: 'ES',
+            videoFormat: '口播+对口型',
+            producedDate: '2026-08-12',
+            batchName: 'nivi-es-西语达人混剪10条.zip',
+            agencyName: 'mahao',
+            costUsd: 900,
+            reuseCount: 0,
+            hasRaw: true,
+            batchCaption: 'Conoce gente increíble cerca de ti en Nivi, ¡únete gratis hoy!',
+            driveUrl: '',
+            notes: 'ES 西语区测试首批',
+            videos: makeDemoVideos('nivi_es_01', 10, 'Nivi', '口播', true)
+          },
+          {
+            id: 'batch-4',
+            category: 'remix',
+            appName: 'Layla',
+            region: 'AR',
+            videoFormat: '口播',
+            producedDate: '2026-08-15',
+            batchName: 'layla-ar-二剪爆款开头重组10条.zip',
+            agencyName: '自制二剪',
+            costUsd: 0,
+            reuseCount: 3,
+            hasRaw: true,
+            batchCaption: 'أجمل اللحظات والدردشة الصوتية بانتظارك على Layla!',
+            driveUrl: '',
+            notes: '二剪前3秒强钩子替换',
+            videos: makeDemoVideos('layla_remix_01', 10, 'Layla', '口播', true)
+          }
+        ],
+        agencies: [
+          { id: 'ag-1', name: 'islam', region: 'AR', skillFormat: '对口型 / 口播', notes: '交付稳定，常规提供原视频与阿语文案' },
+          { id: 'ag-2', name: 'vedat', region: 'TR', skillFormat: '手持口播', notes: '土语区响应快，适合产品功能口播' },
+          { id: 'ag-3', name: 'mahao', region: 'AR / ES', skillFormat: '口播 / 情景剧', notes: '多语种达人资源丰富' }
+        ]
+      };
+    }
+
+    function loadInitialWorkspaceData() {
+      const legacyKeys = [STORAGE_KEY, 'kol_batch_workspace_v1', 'kol_portfolio_data_v1'];
+      for (const k of legacyKeys) {
+        try {
+          const raw = localStorage.getItem(k);
+          if (!raw) continue;
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.batches)) {
+            return {
+              mode: parsed.mode === 'public' ? 'public' : 'edit',
+              batches: parsed.batches,
+              agencies: Array.isArray(parsed.agencies) ? parsed.agencies : buildDefaultData().agencies
+            };
+          }
+        } catch (_) {}
+      }
+      return buildDefaultData();
+    }
+
+    const state = {
+      activeTab: 'kol',
+      filters: {
+        app: 'ALL',
+        region: 'ALL',
+        fmt: 'ALL',
+        raw: 'ALL',
+        keyword: ''
+      },
+      confirmAction: null,
+      data: loadInitialWorkspaceData()
+    };
+    window.state = state;
+
+    function saveWorkspaceData() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
+      } catch (err) {
+        console.warn('localStorage 保存超限，尝试精简过大缩略图:', err);
+        try {
+          const slim = JSON.parse(JSON.stringify(state.data));
+          slim.batches.forEach(b => (b.videos || []).forEach(v => {
+            if (v.thumbUrl && v.thumbUrl.length > 18000) v.thumbUrl = '';
+          }));
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
+        } catch (_) {}
+      }
+      if (typeof window.__syncWorkspaceToCloud === 'function') {
+        window.__syncWorkspaceToCloud(state.data);
+      }
+    }
+
+    /**
+     * IndexedDB 本地视频大文件缓存（刷新后恢复本地播放与打包下载）
+     */
+    function openMediaDb() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) return reject(new Error('IndexedDB unavailable'));
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function persistMediaBlob(videoId, track, blob) {
+      if (!videoId || !blob) return;
+      try {
+        const db = await openMediaDb();
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(blob, `${videoId}:${track}`);
+      } catch (_) {}
+    }
+
+    async function deletePersistedMedia(videoId) {
+      if (!videoId) return;
+      try {
+        const db = await openMediaDb();
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        const store = tx.objectStore(IDB_STORE);
+        store.delete(`${videoId}:main`);
+        store.delete(`${videoId}:raw`);
+      } catch (_) {}
+    }
+
+    async function hydrateMediaFromIndexedDb() {
+      try {
+        const db = await openMediaDb();
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const store = tx.objectStore(IDB_STORE);
+        const allKeysReq = store.getAllKeys();
+        allKeysReq.onsuccess = () => {
+          const keys = allKeysReq.result || [];
+          if (!keys.length) return;
+          let restoredCount = 0;
+          let pending = keys.length;
+          keys.forEach((key) => {
+            const getReq = store.get(key);
+            getReq.onsuccess = () => {
+              const blob = getReq.result;
+              if (blob instanceof Blob && typeof key === 'string') {
+                const [vidId, track] = key.split(':');
+                const entry = sessionMediaMap.get(vidId) || { mainUrl: '', rawUrl: '' };
+                if (track === 'raw' && !entry.rawUrl) {
+                  entry.rawUrl = URL.createObjectURL(blob);
+                  restoredCount++;
+                } else if (track === 'main' && !entry.mainUrl) {
+                  entry.mainUrl = URL.createObjectURL(blob);
+                  restoredCount++;
+                }
+                sessionMediaMap.set(vidId, entry);
+              }
+              pending--;
+              if (pending === 0 && restoredCount > 0) {
+                render();
+              }
+            };
+            getReq.onerror = () => {
+              pending--;
+            };
+          });
+        };
+      } catch (_) {}
+    }
+
+    function getPlayableMediaUrls(vid) {
+      if (!vid) return { mainUrl: '', rawUrl: '' };
+      const local = sessionMediaMap.get(vid.id) || {};
+      return {
+        mainUrl: local.mainUrl || vid.mainUrl || '',
+        rawUrl: local.rawUrl || vid.rawUrl || ''
+      };
+    }
+
+    function updateVideoCaption(batchId, videoId, val) {
+      const batch = state.data.batches.find(b => b.id === batchId);
+      if (!batch) return;
+      const vid = (batch.videos || []).find(v => v.id === videoId);
+      if (!vid) return;
+      vid.caption = val;
+      saveWorkspaceData();
+    }
+
+    function changeSingleVideoReuse(batchId, videoId, delta) {
+      const batch = state.data.batches.find(b => b.id === batchId);
+      if (!batch) return;
+      const vid = (batch.videos || []).find(v => v.id === videoId);
+      if (!vid) return;
+      vid.reuseCount = Math.max(0, (Number(vid.reuseCount) || 0) + delta);
+      saveWorkspaceData();
+      if (detailState.batchId === batchId) {
+        renderBatchDetailModal();
+        lucide.createIcons();
+      }
+      render();
+    }
+
+    function toggleSingleVideoHasRaw(batchId, videoId, checked) {
+      const batch = state.data.batches.find(b => b.id === batchId);
+      if (!batch) return;
+      const vid = (batch.videos || []).find(v => v.id === videoId);
+      if (!vid) return;
+      vid.hasRaw = Boolean(checked);
+      if (checked) batch.hasRaw = true;
+      saveWorkspaceData();
+      if (detailState.batchId === batchId) {
+        renderBatchDetailModal();
+        lucide.createIcons();
+      }
+      render();
+    }
+
+    function isValidVideoFileName(name) {
+      if (!name || name.startsWith('__MACOSX') || name.split('/').pop().startsWith('.')) return false;
+      return /\.(mp4|mov|webm|m4v|avi|mkv)$/i.test(name);
+    }
+
+    function getMimeByFileName(name) {
+      const lower = (name || '').toLowerCase();
+      if (lower.endsWith('.mov')) return 'video/quicktime';
+      if (lower.endsWith('.webm')) return 'video/webm';
+      return 'video/mp4';
+    }
+
+    /**
+     * S3 对象云存储配置与直传辅助函数
+     */
+    function getStorageConfig() {
+      try {
+        const raw = localStorage.getItem(STORAGE_CFG_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function isCloudStorageReady() {
+      const cfg = getStorageConfig();
+      return Boolean(cfg && cfg.enabled && cfg.endpoint && cfg.bucket && cfg.publicBaseUrl && cfg.accessKeyId && cfg.secretAccessKey);
+    }
+
+    function updateStorageBadgeUI() {
+      const badge = document.getElementById('storageStatusBadge');
+      if (!badge) return;
+      if (isCloudStorageReady()) {
+        badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><span>云存储已连接</span>';
+      } else {
+        badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span><span>未配置云存储</span>';
+      }
+    }
+
+    function openStorageConfigModal() {
+      const cfg = getStorageConfig() || {};
+      document.getElementById('cfgStorageEnabled').checked = Boolean(cfg.enabled);
+      document.getElementById('cfgEndpoint').value = cfg.endpoint || '';
+      document.getElementById('cfgBucket').value = cfg.bucket || '';
+      document.getElementById('cfgRegion').value = cfg.region || 'auto';
+      document.getElementById('cfgPublicBaseUrl').value = cfg.publicBaseUrl || '';
+      document.getElementById('cfgAccessKeyId').value = cfg.accessKeyId || '';
+      document.getElementById('cfgSecretAccessKey').value = cfg.secretAccessKey || '';
+      document.getElementById('storageConfigModal').classList.remove('hidden');
+      document.getElementById('storageConfigModal').classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closeStorageConfigModal() {
+      document.getElementById('storageConfigModal').classList.add('hidden');
+      document.getElementById('storageConfigModal').classList.remove('flex');
+    }
+
+    function handleSaveStorageConfig(event) {
+      event.preventDefault();
+      const cfg = {
+        enabled: document.getElementById('cfgStorageEnabled').checked,
+        endpoint: document.getElementById('cfgEndpoint').value.trim().replace(/\/+$/, ''),
+        bucket: document.getElementById('cfgBucket').value.trim(),
+        region: document.getElementById('cfgRegion').value.trim() || 'auto',
+        publicBaseUrl: document.getElementById('cfgPublicBaseUrl').value.trim().replace(/\/+$/, ''),
+        accessKeyId: document.getElementById('cfgAccessKeyId').value.trim(),
+        secretAccessKey: document.getElementById('cfgSecretAccessKey').value.trim()
+      };
+      localStorage.setItem(STORAGE_CFG_KEY, JSON.stringify(cfg));
+      updateStorageBadgeUI();
+      closeStorageConfigModal();
+      showToast('云存储配置已保存');
+    }
+
+    function clearStorageConfig() {
+      localStorage.removeItem(STORAGE_CFG_KEY);
+      updateStorageBadgeUI();
+      closeStorageConfigModal();
+      showToast('已清空云存储配置');
+    }
+
+    async function sha256Hex(buffer) {
+      const hash = await crypto.subtle.digest('SHA-256', buffer);
+      return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    async function hmacSha256(keyBytes, message) {
+      const cryptoKey = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      return new Uint8Array(await crypto.subtle.sign('HMAC', cryptoKey, new TextEncoder().encode(message)));
+    }
+
+    async function uploadBlobToCloudStorage(blob, objectKey) {
+      const cfg = getStorageConfig();
+      if (!cfg || !cfg.enabled) throw new Error('云存储未启用');
+
+      const endpointUrl = new URL(cfg.endpoint);
+      const host = endpointUrl.host;
+      const region = cfg.region || 'auto';
+      const service = 's3';
+      const encodedKey = objectKey.split('/').map(seg => encodeURIComponent(seg)).join('/');
+      const canonicalUri = `/${encodeURIComponent(cfg.bucket)}/${encodedKey}`;
+      const uploadUrl = `${endpointUrl.origin}${canonicalUri}`;
+
+      const arrayBuf = await blob.arrayBuffer();
+      const payloadHash = await sha256Hex(arrayBuf);
+      const now = new Date();
+      const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
+      const dateStamp = amzDate.slice(0, 8);
+      const contentType = blob.type || 'video/mp4';
+
+      const canonicalHeaders =
+        `content-type:${contentType}\n` +
+        `host:${host}\n` +
+        `x-amz-content-sha256:${payloadHash}\n` +
+        `x-amz-date:${amzDate}\n`;
+      const signedHeaders = 'content-type;host;x-amz-content-sha256;x-amz-date';
+
+      const canonicalRequest = [
+        'PUT',
+        canonicalUri,
+        '',
+        canonicalHeaders,
+        signedHeaders,
+        payloadHash
+      ].join('\n');
+
+      const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
+      const stringToSign = [
+        'AWS4-HMAC-SHA256',
+        amzDate,
+        credentialScope,
+        await sha256Hex(new TextEncoder().encode(canonicalRequest))
+      ].join('\n');
+
+      const kDate = await hmacSha256(new TextEncoder().encode('AWS4' + cfg.secretAccessKey), dateStamp);
+      const kRegion = await hmacSha256(kDate, region);
+      const kService = await hmacSha256(kRegion, service);
+      const kSigning = await hmacSha256(kService, 'aws4_request');
+      const sigBytes = await hmacSha256(kSigning, stringToSign);
+      const signature = Array.from(sigBytes).map(b => b.toString(16).padStart(2, '0')).join('');
+
+      const authorization = `AWS4-HMAC-SHA256 Credential=${cfg.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+      const res = await fetch(uploadUrl, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': contentType,
+          'x-amz-content-sha256': payloadHash,
+          'x-amz-date': amzDate,
+          'Authorization': authorization
+        },
+        body: arrayBuf
+      });
+
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      return `${cfg.publicBaseUrl}/${encodedKey}`;
+    }
+
+    /**
+     * 评估单帧画面的人物与亮度得分（过滤黑屏/转场暗帧，优先选中有人物出镜的高亮清晰帧）
+     */
+    function scoreVideoFrameForPortrait(ctx, width, height) {
+      const imgData = ctx.getImageData(0, 0, width, height).data;
+      let totalLuma = 0;
+      let darkPixels = 0;
+      let skinPixels = 0;
+      let centerSkinPixels = 0;
+      let edgeEnergy = 0;
+      const totalPixels = width * height;
+
+      const cxMin = Math.floor(width * 0.2);
+      const cxMax = Math.floor(width * 0.8);
+      const cyMin = Math.floor(height * 0.1);
+      const cyMax = Math.floor(height * 0.85);
+
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = (y * width + x) * 4;
+          const r = imgData[i];
+          const g = imgData[i + 1];
+          const b = imgData[i + 2];
+          const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+          totalLuma += luma;
+          if (luma < 26) darkPixels++;
+
+          // 兼容多肤色区间（YCbCr + RGB 规则）
+          const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+          const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+          const isSkin =
+            (r > 60 && g > 35 && b > 18 && r > g && r > b && Math.abs(r - g) > 10 && cr >= 132 && cr <= 178 && cb >= 76 && cb <= 128);
+
+          if (isSkin) {
+            skinPixels++;
+            if (x >= cxMin && x <= cxMax && y >= cyMin && y <= cyMax) {
+              centerSkinPixels++;
+            }
+          }
+
+          if (x > 0) {
+            const prevLuma = 0.299 * imgData[i - 4] + 0.587 * imgData[i - 3] + 0.114 * imgData[i - 2];
+            edgeEnergy += Math.abs(luma - prevLuma);
+          }
+        }
+      }
+
+      const avgLuma = totalLuma / totalPixels;
+      const darkRatio = darkPixels / totalPixels;
+      const skinRatio = skinPixels / totalPixels;
+      const centerSkinRatio = centerSkinPixels / totalPixels;
+      const avgEdge = edgeEnergy / totalPixels;
+
+      // 严重黑屏/纯暗帧直接给极低分
+      if (avgLuma < 24 || darkRatio > 0.85) {
+        return -1000 + avgLuma;
+      }
+
+      // 综合评分：中心区域人物肤色占比 + 清晰度边缘 + 适中亮度奖励
+      const brightnessScore = avgLuma > 235 ? 10 : Math.min(45, avgLuma * 0.35);
+      return centerSkinRatio * 420 + skinRatio * 140 + avgEdge * 1.4 + brightnessScore;
+    }
+
+    /**
+     * 多时间点采样视频，自动避开黑屏并挑选人物出镜最清晰的封面图
+     */
+    function inspectVideoBlob(blob, fallbackLabel = 'VIDEO') {
+      return new Promise((resolve) => {
+        const tempUrl = URL.createObjectURL(blob);
+        const video = document.createElement('video');
+        video.preload = 'metadata';
+        video.muted = true;
+        video.playsInline = true;
+        video.src = tempUrl;
+
+        const finish = (durationSec, thumbUrl) => {
+          URL.revokeObjectURL(tempUrl);
+          resolve({
+            durationSec: Math.max(1, Math.round(durationSec || 12)),
+            thumbUrl: thumbUrl || makeDemoThumb(fallbackLabel, '本地视频')
+          });
+        };
+
+        const timer = setTimeout(() => finish(12, ''), 7000);
+
+        video.onloadedmetadata = async () => {
+          const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 12;
+          const ratios = dur < 2 ? [0.25, 0.55] : [0.12, 0.28, 0.48, 0.68];
+          const sampleTimes = ratios.map(r => Math.min(Math.max(0.35, dur * r), Math.max(0.2, dur - 0.15)));
+
+          const canvas = document.createElement('canvas');
+          const targetW = 240;
+          const ratio = video.videoHeight && video.videoWidth ? video.videoHeight / video.videoWidth : 16 / 9;
+          const targetH = Math.max(160, Math.min(420, Math.round(targetW * ratio)));
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+          let bestScore = -Infinity;
+          let bestDataUrl = '';
+
+          const seekTo = (t) =>
+            new Promise((resSeek) => {
+              let done = false;
+              const onSeeked = () => {
+                if (done) return;
+                done = true;
+                video.removeEventListener('seeked', onSeeked);
+                resSeek();
+              };
+              video.addEventListener('seeked', onSeeked);
+              try {
+                video.currentTime = t;
+              } catch (_) {
+                onSeeked();
+              }
+              setTimeout(onSeeked, 900);
+            });
+
+          for (const t of sampleTimes) {
+            await seekTo(t);
+            try {
+              ctx.drawImage(video, 0, 0, targetW, targetH);
+              const score = scoreVideoFrameForPortrait(ctx, targetW, targetH);
+              if (score > bestScore) {
+                bestScore = score;
+                bestDataUrl = canvas.toDataURL('image/jpeg', 0.76);
+              }
+            } catch (_) {}
+          }
+
+          clearTimeout(timer);
+          finish(dur, bestDataUrl);
+        };
+
+        video.onerror = () => {
+          clearTimeout(timer);
+          finish(12, '');
+        };
+      });
+    }
+
+    /**
+     * 为已有批次重新抽取人物出镜封面（解决历史批次首帧黑屏问题）
+     */
+    async function reExtractBatchPortraits(batchId) {
+      const batch = state.data.batches.find(b => b.id === batchId);
+      if (!batch) return;
+      const videos = batch.videos || [];
+      let updated = 0;
+
+      showToast('正在智能识别人物帧并重抽封面...');
+      for (const vid of videos) {
+        const urls = getPlayableMediaUrls(vid);
+        if (!urls.mainUrl) continue;
+        try {
+          const res = await fetch(urls.mainUrl);
+          const blob = await res.blob();
+          const info = await inspectVideoBlob(blob, vid.fileName);
+          if (info.thumbUrl) {
+            vid.thumbUrl = info.thumbUrl;
+            vid.durationSec = info.durationSec || vid.durationSec;
+            updated++;
+          }
+        } catch (_) {}
+      }
+
+      if (updated > 0) {
+        saveWorkspaceData();
+        render();
+        if (detailState.batchId === batchId) {
+          renderBatchDetailModal();
+          lucide.createIcons();
+        }
+        showToast(`已成功更新 ${updated} 条视频的人物封面`);
+      } else {
+        showToast('当前批次暂无可重抽的本地视频流，请先上传或补充视频');
+      }
+    }
+
+    /**
+     * =======================================================================
+     * 2. 筛选、导航与统计视图渲染
+     * =======================================================================
+     */
+    function switchTab(tab) {
+      state.activeTab = tab;
+      ['kol', 'remix', 'agencies'].forEach(t => {
+        const btn = document.getElementById(`tab-${t}`);
+        if (!btn) return;
+        if (t === tab) {
+          btn.className = 'flex-1 lg:flex-none flex items-center justify-center lg:justify-start gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-50 text-indigo-700 transition cursor-pointer';
+        } else {
+          btn.className = 'flex-1 lg:flex-none flex items-center justify-center lg:justify-start gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition cursor-pointer';
+        }
+      });
+
+      const titles = {
+        kol: 'KOL 采买批次',
+        remix: '二剪视频批次',
+        agencies: '中介 / 达人档案'
+      };
+      const titleEl = document.getElementById('currentViewTitle');
+      if (titleEl) titleEl.textContent = titles[tab] || 'KOL 采买批次';
+
+      const batchFilterGroup = document.getElementById('batchFilterGroup');
+      if (batchFilterGroup) {
+        batchFilterGroup.classList.toggle('hidden', tab === 'agencies');
+      }
+
+      const btnPrimaryLabel = document.getElementById('btnPrimaryLabel');
+      const btnPrimaryLabelMobile = document.getElementById('btnPrimaryLabelMobile');
+      const btnPrimaryAction = document.getElementById('btnPrimaryAction');
+      const btnPrimaryActionMobile = document.getElementById('btnPrimaryActionMobile');
+
+      if (tab === 'agencies') {
+        if (btnPrimaryLabel) btnPrimaryLabel.textContent = '+ 新增中介档案';
+        if (btnPrimaryLabelMobile) btnPrimaryLabelMobile.textContent = '+ 新增中介';
+        if (btnPrimaryAction) btnPrimaryAction.onclick = () => openAgencyModal();
+        if (btnPrimaryActionMobile) btnPrimaryActionMobile.onclick = () => openAgencyModal();
+      } else {
+        if (btnPrimaryLabel) btnPrimaryLabel.textContent = '+ 上传批次 (ZIP)';
+        if (btnPrimaryLabelMobile) btnPrimaryLabelMobile.textContent = '+ 上传批次';
+        if (btnPrimaryAction) btnPrimaryAction.onclick = () => openBatchModal(null, tab);
+        if (btnPrimaryActionMobile) btnPrimaryActionMobile.onclick = () => openBatchModal(null, tab);
+      }
+
+      render();
+    }
+
+    function setMode(mode) {
+      state.data.mode = mode;
+      const btnEdit = document.getElementById('btnModeEdit');
+      const btnPublic = document.getElementById('btnModePublic');
+      const editUtilityButtons = document.getElementById('editUtilityButtons');
+      const btnPrimaryAction = document.getElementById('btnPrimaryAction');
+      const btnPrimaryActionMobile = document.getElementById('btnPrimaryActionMobile');
+
+      if (mode === 'edit') {
+        btnEdit.className = 'px-2 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-2xs transition cursor-pointer';
+        btnPublic.className = 'px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer';
+        if (editUtilityButtons) editUtilityButtons.classList.remove('hidden');
+        if (btnPrimaryAction) btnPrimaryAction.classList.remove('lg:hidden');
+        if (btnPrimaryActionMobile) btnPrimaryActionMobile.classList.remove('hidden');
+      } else {
+        btnPublic.className = 'px-2 py-1.5 rounded-lg text-xs font-semibold bg-white text-indigo-700 shadow-2xs transition cursor-pointer';
+        btnEdit.className = 'px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer';
+        if (editUtilityButtons) editUtilityButtons.classList.add('hidden');
+        if (btnPrimaryAction) btnPrimaryAction.classList.add('lg:hidden');
+        if (btnPrimaryActionMobile) btnPrimaryActionMobile.classList.add('hidden');
+      }
+      saveWorkspaceData();
+      render();
+    }
+
+    function setFilter(key, val) {
+      state.filters[key] = val;
+      syncFilterUI();
+      render();
+    }
+
+    function handleSearch(val) {
+      state.filters.keyword = (val || '').trim().toLowerCase();
+      syncFilterUI();
+      render();
+    }
+
+    function resetAllFilters() {
+      state.filters = { app: 'ALL', region: 'ALL', fmt: 'ALL', raw: 'ALL', keyword: '' };
+      const searchInput = document.getElementById('searchInput');
+      if (searchInput) searchInput.value = '';
+      syncFilterUI();
+      render();
+    }
+
+    function syncFilterUI() {
+      const selApp = document.getElementById('selectFilterApp');
+      if (selApp) selApp.value = state.filters.app;
+      const selRaw = document.getElementById('selectFilterRaw');
+      if (selRaw) selRaw.value = state.filters.raw;
+
+      document.querySelectorAll('.filter-region').forEach(btn => {
+        const active = btn.dataset.region === state.filters.region;
+        btn.className = active
+          ? 'filter-region px-2 py-1 rounded-lg font-semibold bg-white text-slate-900 shadow-2xs cursor-pointer'
+          : 'filter-region px-2 py-1 rounded-lg font-medium text-slate-600 hover:text-slate-900 cursor-pointer';
+      });
+
+      document.querySelectorAll('.filter-fmt').forEach(btn => {
+        const active = btn.dataset.fmt === state.filters.fmt;
+        btn.className = active
+          ? 'filter-fmt px-2 py-1 rounded-lg font-semibold bg-white text-slate-900 shadow-2xs cursor-pointer'
+          : 'filter-fmt px-2 py-1 rounded-lg font-medium text-slate-600 hover:text-slate-900 cursor-pointer';
+      });
+
+      const hasActiveFilter =
+        state.filters.app !== 'ALL' ||
+        state.filters.region !== 'ALL' ||
+        state.filters.fmt !== 'ALL' ||
+        state.filters.raw !== 'ALL' ||
+        Boolean(state.filters.keyword);
+
+      const btnReset = document.getElementById('btnResetFilters');
+      if (btnReset) btnReset.classList.toggle('hidden', !hasActiveFilter);
+    }
+
+    function getAppBadgeClass(app) {
+      const map = {
+        Habi: 'bg-sky-50 text-sky-700 border-sky-200',
+        Higo: 'bg-amber-50 text-amber-700 border-amber-200',
+        Funup: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        Nivi: 'bg-violet-50 text-violet-700 border-violet-200',
+        Layla: 'bg-rose-50 text-rose-700 border-rose-200'
+      };
+      return map[app] || 'bg-slate-100 text-slate-700 border-slate-200';
+    }
+
+    function getFormatBadgeClass(fmt) {
+      if (fmt === '口播') return 'bg-amber-50 text-amber-700 border-amber-200';
+      if (fmt === '对口型') return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+      return 'bg-purple-50 text-purple-700 border-purple-200';
+    }
+
+    function getFilteredBatches() {
+      return state.data.batches.filter(b => {
+        const cat = b.category || 'kol';
+        if (cat !== state.activeTab) return false;
+        if (state.filters.app !== 'ALL' && b.appName !== state.filters.app) return false;
+        if (state.filters.region !== 'ALL' && b.region !== state.filters.region) return false;
+        if (state.filters.fmt !== 'ALL' && !(b.videoFormat || '').includes(state.filters.fmt)) return false;
+        if (state.filters.raw === 'HAS' && !b.hasRaw) return false;
+        if (state.filters.raw === 'NONE' && b.hasRaw) return false;
+
+        if (state.filters.keyword) {
+          const kw = state.filters.keyword;
+          const hay = [
+            b.batchName,
+            b.agencyName,
+            b.batchCaption,
+            b.notes,
+            b.appName,
+            ...(b.videos || []).map(v => `${v.fileName} ${v.caption || ''}`)
+          ].join(' ').toLowerCase();
+          if (!hay.includes(kw)) return false;
+        }
+        return true;
+      });
+    }
+
+    function render() {
+      const container = document.getElementById('mainContainer');
+      const summaryEl = document.getElementById('summaryText');
+      const sessionStatEl = document.getElementById('sessionMediaStat');
+      const isEdit = state.data.mode === 'edit';
+
+      if (sessionStatEl) {
+        sessionStatEl.textContent = `本地流：${sessionMediaMap.size}`;
+      }
+
+      if (state.activeTab === 'agencies') {
+        summaryEl.textContent = `共 ${state.data.agencies.length} 位合作中介 / 达人`;
+        renderAgenciesView(container, isEdit);
+      } else {
+        const list = getFilteredBatches();
+        const totalVideos = list.reduce((acc, b) => acc + (b.videos ? b.videos.length : 0), 0);
+        const totalReuse = list.reduce((acc, b) => acc + (Number(b.reuseCount) || 0), 0);
+        const totalCost = list.reduce((acc, b) => acc + (Number(b.costUsd) || 0), 0);
+
+        summaryEl.textContent = isEdit && state.activeTab === 'kol'
+          ? `${list.length} 个批次 · 共 ${totalVideos} 条视频 · 复用 ${totalReuse} 次 · 采买 $${totalCost.toLocaleString()}`
+          : `${list.length} 个批次 · 共 ${totalVideos} 条视频 · 复用 ${totalReuse} 次`;
+
+        renderBatchesView(container, list, isEdit);
+      }
+      lucide.createIcons();
+    }
+
+    function toggleExpandBatch(batchId) {
+      if (expandedBatches.has(batchId)) {
+        expandedBatches.delete(batchId);
+      } else {
+        expandedBatches.add(batchId);
+      }
+      render();
+    }
+
+    function renderBatchesView(container, batches, isEdit) {
+      if (!batches.length) {
+        container.innerHTML = `
+          <div class="bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-3">
+            <div class="w-11 h-11 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+              <i data-lucide="folder-open" class="w-5 h-5"></i>
+            </div>
+            <p class="text-sm font-semibold text-slate-700">暂无匹配的批次记录</p>
+            ${isEdit ? `<button onclick="openBatchModal(null, '${state.activeTab}')" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold cursor-pointer">+ 上传新批次 (ZIP)</button>` : ''}
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = batches.map(batch => {
+        const videos = batch.videos || [];
+        const isExpanded = expandedBatches.has(batch.id);
+        const previewLimit = 10;
+        const visibleVideos = isExpanded ? videos : videos.slice(0, previewLimit);
+        const hasMore = videos.length > previewLimit;
+        const rawVideoCount = videos.filter(v => v.hasRaw).length;
+        const captionText = (batch.batchCaption || '').trim();
+
+        return `
+          <article class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3.5 card-hover">
+            <!-- 头部：标签 + 批次标题 + 右侧操作 -->
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div class="space-y-1.5 min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="px-2 py-0.5 rounded-lg border text-[11px] font-bold ${getAppBadgeClass(batch.appName)}">${escapeHtml(batch.appName)}</span>
+                  <span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold">${escapeHtml(batch.region)}</span>
+                  <span class="px-2 py-0.5 rounded-lg border text-[11px] font-semibold ${getFormatBadgeClass(batch.videoFormat)}">${escapeHtml(batch.videoFormat)}</span>
+                  <span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold">${videos.length} 条</span>
+                  ${batch.hasRaw
+                    ? `<span class="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">含原视频 (${rawVideoCount}/${videos.length})</span>`
+                    : `<span class="px-2 py-0.5 rounded-lg bg-slate-50 text-slate-400 border border-slate-200/80 text-[11px]">无原视频</span>`
+                  }
+                  ${batch.producedDate ? `<span class="text-[11px] text-slate-400 ml-1">${escapeHtml(batch.producedDate)}</span>` : ''}
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <h3 class="text-sm sm:text-base font-bold text-slate-900 truncate max-w-full">${escapeHtml(batch.batchName)}</h3>
+                  ${batch.agencyName ? `<span class="text-xs text-slate-500">· 中介：<strong class="text-slate-700 font-semibold">${escapeHtml(batch.agencyName)}</strong></span>` : ''}
+                  ${isEdit && (batch.category || 'kol') === 'kol' ? `<span class="text-xs text-slate-500">· 采买：<strong class="text-slate-800 font-semibold">$${Number(batch.costUsd || 0).toLocaleString()}</strong></span>` : ''}
+                </div>
+              </div>
+
+              <!-- 操作栏 -->
+              <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                ${batch.driveUrl ? `
+                  <a href="${escapeHtml(batch.driveUrl)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-semibold transition">
+                    <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                    <span>打开网盘整包</span>
+                  </a>
+                  <button type="button" onclick="copyTextToClipboard('${escapeJs(batch.driveUrl)}', '网盘链接已复制')" class="px-2 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-medium cursor-pointer" title="复制网盘链接">
+                    复制链接
+                  </button>
+                ` : ''}
+
+                <!-- 复用次数 -->
+                <div class="inline-flex items-center gap-1 bg-slate-100 px-2 py-1 rounded-xl text-xs">
+                  <span class="text-slate-500 font-medium">复用</span>
+                  ${isEdit ? `<button type="button" onclick="changeBatchReuse('${batch.id}', -1)" class="w-5 h-5 rounded-md bg-white hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">-</button>` : ''}
+                  <span class="px-1.5 font-bold text-indigo-700">${Number(batch.reuseCount || 0)}</span>
+                  ${isEdit ? `<button type="button" onclick="changeBatchReuse('${batch.id}', 1)" class="w-5 h-5 rounded-md bg-white hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">+</button>` : ''}
+                </div>
+
+                <button type="button" onclick="downloadBatchZip('${batch.id}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer">
+                  <i data-lucide="archive" class="w-3.5 h-3.5"></i>
+                  <span>打包下载</span>
+                </button>
+
+                <button type="button" onclick="openBatchDetail('${batch.id}')" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer">
+                  <i data-lucide="play" class="w-3.5 h-3.5"></i>
+                  <span>逐条查看</span>
+                </button>
+
+                ${isEdit ? `
+                  <button type="button" onclick="openBatchModal('${batch.id}')" class="p-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer" title="编辑批次">
+                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                  </button>
+                  <button type="button" onclick="requestDeleteBatch('${batch.id}')" class="p-1.5 rounded-xl border border-slate-200 hover:bg-rose-50 text-slate-500 hover:text-rose-600 cursor-pointer" title="删除批次">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+
+            <!-- 本批统一文案展示栏 -->
+            ${captionText ? `
+              <div class="flex items-start justify-between gap-3 rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2 text-xs">
+                <div class="flex items-start gap-2 min-w-0">
+                  <span class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-bold shrink-0 mt-0.5">统一文案</span>
+                  <p class="text-slate-700 leading-relaxed break-all">${escapeHtml(captionText)}</p>
+                </div>
+                <button type="button" onclick="copyTextToClipboard('${escapeJs(captionText)}', '本批统一文案已复制')" class="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 text-[11px] font-semibold cursor-pointer">
+                  <i data-lucide="copy" class="w-3 h-3"></i>
+                  <span>复制文案</span>
+                </button>
+              </div>
+            ` : ''}
+
+            <!-- 视频缩略图网格 -->
+            <div class="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-8 lg:grid-cols-10 gap-2">
+              ${visibleVideos.map((vid, idx) => {
+                const urls = getPlayableMediaUrls(vid);
+                const hasPlayable = Boolean(urls.mainUrl);
+                return `
+                  <div
+                    onclick="openBatchDetail('${batch.id}', '${vid.id}')"
+                    class="group relative aspect-[3/4] rounded-xl overflow-hidden bg-slate-900 border border-slate-200 cursor-pointer"
+                    title="${escapeHtml(vid.fileName)}"
+                  >
+                    <img src="${vid.thumbUrl || makeDemoThumb('#' + (idx + 1), vid.fileName)}" alt="" class="w-full h-full object-cover group-hover:scale-105 transition duration-200" />
+                    <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/25"></div>
+                    <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/60 text-white text-[10px] font-bold">#${idx + 1}</span>
+                    ${vid.hasRaw ? `<span class="absolute top-1 right-1 px-1 py-0.5 rounded bg-emerald-500/90 text-white text-[9px] font-bold">原</span>` : ''}
+                    <div class="absolute bottom-1 left-1 right-1 flex items-center justify-between text-[10px] text-white/90">
+                      <span>${vid.durationSec || 12}s</span>
+                      ${hasPlayable ? `<span class="w-4 h-4 rounded-full bg-indigo-600/90 flex items-center justify-center"><i data-lucide="play" class="w-2.5 h-2.5 fill-white"></i></span>` : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            <!-- 底部备注与展开按钮 -->
+            ${(batch.notes || hasMore) ? `
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-500">
+                <span class="truncate max-w-2xl">${batch.notes ? `备注：${escapeHtml(batch.notes)}` : ''}</span>
+                ${hasMore ? `
+                  <button type="button" onclick="toggleExpandBatch('${batch.id}')" class="text-indigo-600 hover:text-indigo-800 font-semibold cursor-pointer">
+                    ${isExpanded ? '收起预览' : `展开全部 ${videos.length} 条视频`}
+                  </button>
+                ` : ''}
+              </div>
+            ` : ''}
+          </article>
+        `;
+      }).join('');
+    }
+
+    function renderAgenciesView(container, isEdit) {
+      if (!state.data.agencies.length) {
+        container.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">暂无中介档案</div>`;
+        return;
+      }
+
+      container.innerHTML = `
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          ${state.data.agencies.map(ag => {
+            const linkedBatches = state.data.batches.filter(b => (b.agencyName || '').toLowerCase() === (ag.name || '').toLowerCase());
+            const totalSpent = linkedBatches.reduce((s, b) => s + (Number(b.costUsd) || 0), 0);
+            const totalVids = linkedBatches.reduce((s, b) => s + (b.videos ? b.videos.length : 0), 0);
+            return `
+              <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 card-hover">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 class="text-base font-bold text-slate-900">${escapeHtml(ag.name)}</h3>
+                    <div class="flex items-center gap-1.5 mt-1">
+                      <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold">${escapeHtml(ag.region || '全球')}</span>
+                      <span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[11px] font-semibold">${escapeHtml(ag.skillFormat || '综合')}</span>
+                    </div>
+                  </div>
+                  ${isEdit ? `
+                    <div class="flex items-center gap-1">
+                      <button onclick="openAgencyModal('${ag.id}')" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                      <button onclick="requestDeleteAgency('${ag.id}')" class="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-slate-500 hover:text-rose-600 cursor-pointer"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                    </div>
+                  ` : ''}
+                </div>
+                <div class="grid grid-cols-3 gap-2 bg-slate-50 rounded-xl p-2.5 text-center text-xs">
+                  <div><p class="text-slate-400 text-[11px]">合作批次</p><p class="font-bold text-slate-900 mt-0.5">${linkedBatches.length}</p></div>
+                  <div><p class="text-slate-400 text-[11px]">累计视频</p><p class="font-bold text-slate-900 mt-0.5">${totalVids}</p></div>
+                  <div><p class="text-slate-400 text-[11px]">累计采买</p><p class="font-bold text-indigo-700 mt-0.5">$${totalSpent.toLocaleString()}</p></div>
+                </div>
+                ${ag.notes ? `<p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(ag.notes)}</p>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    /**
+     * =======================================================================
+     * 3. 批次新增 / 编辑 / ZIP 解压与原视频关联
+     * =======================================================================
+     */
+    function setBatchCategory(cat) {
+      document.getElementById('batchCategory').value = cat;
+      const btnKol = document.getElementById('catBtn-kol');
+      const btnRemix = document.getElementById('catBtn-remix');
+      const kolFields = document.getElementById('kolOnlyFields');
+
+      if (cat === 'kol') {
+        btnKol.className = 'py-1.5 rounded-lg text-xs font-semibold bg-white text-indigo-700 shadow-2xs cursor-pointer';
+        btnRemix.className = 'py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer';
+        kolFields.classList.remove('hidden');
+      } else {
+        btnRemix.className = 'py-1.5 rounded-lg text-xs font-semibold bg-white text-indigo-700 shadow-2xs cursor-pointer';
+        btnKol.className = 'py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer';
+        kolFields.classList.add('hidden');
+      }
+    }
+
+    function openBatchModal(batchId = null, defaultCategory = null) {
+      draftMainVideos = [];
+      draftRawVideos = [];
+      document.getElementById('mainZipProgress').textContent = '';
+      document.getElementById('rawZipProgress').textContent = '可选：上传配套原视频 ZIP 包（按序号或同名自动关联到每条视频）';
+
+      const modal = document.getElementById('batchModal');
+      const titleEl = document.getElementById('batchModalTitle');
+
+      if (batchId) {
+        const batch = state.data.batches.find(b => b.id === batchId);
+        if (!batch) return;
+        titleEl.textContent = '编辑批次信息';
+        document.getElementById('editBatchId').value = batch.id;
+        setBatchCategory(batch.category || 'kol');
+        document.getElementById('fieldAppName').value = batch.appName || 'Habi';
+        document.getElementById('fieldRegion').value = batch.region || 'AR';
+        document.getElementById('fieldVideoFormat').value = batch.videoFormat || '口播';
+        document.getElementById('fieldBatchName').value = batch.batchName || '';
+        document.getElementById('fieldProducedDate').value = batch.producedDate || '';
+        document.getElementById('fieldAgencyName').value = batch.agencyName || '';
+        document.getElementById('fieldCostUsd').value = batch.costUsd ?? 0;
+        document.getElementById('fieldReuseCount').value = batch.reuseCount ?? 0;
+        document.getElementById('fieldBatchCaption').value = batch.batchCaption || '';
+        document.getElementById('fieldHasRaw').checked = Boolean(batch.hasRaw);
+        document.getElementById('fieldDriveUrl').value = batch.driveUrl || '';
+        document.getElementById('fieldNotes').value = batch.notes || '';
+        draftMainVideos = JSON.parse(JSON.stringify(batch.videos || []));
+      } else {
+        titleEl.textContent = '上传新批次';
+        document.getElementById('editBatchId').value = '';
+        setBatchCategory(defaultCategory || (state.activeTab === 'remix' ? 'remix' : 'kol'));
+        document.getElementById('fieldAppName').value = 'Habi';
+        document.getElementById('fieldRegion').value = 'AR';
+        document.getElementById('fieldVideoFormat').value = '口播';
+        document.getElementById('fieldBatchName').value = '';
+        document.getElementById('fieldProducedDate').value = new Date().toISOString().slice(0, 10);
+        document.getElementById('fieldAgencyName').value = '';
+        document.getElementById('fieldCostUsd').value = 1000;
+        document.getElementById('fieldReuseCount').value = 0;
+        document.getElementById('fieldBatchCaption').value = '';
+        document.getElementById('fieldHasRaw').checked = false;
+        document.getElementById('fieldDriveUrl').value = '';
+        document.getElementById('fieldNotes').value = '';
+      }
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closeBatchModal() {
+      document.getElementById('batchModal').classList.add('hidden');
+      document.getElementById('batchModal').classList.remove('flex');
+    }
+
+    function handleDropBatchFiles(event, track) {
+      event.preventDefault();
+      event.currentTarget.classList.remove('border-indigo-500', 'bg-indigo-50/50');
+      if (event.dataTransfer && event.dataTransfer.files) {
+        handlePickBatchFiles(event.dataTransfer.files, track);
+      }
+    }
+
+    async function extractVideoEntriesFromFileList(fileList) {
+      const entries = [];
+      let detectedZipName = '';
+
+      for (const file of Array.from(fileList)) {
+        if (file.name.toLowerCase().endsWith('.zip')) {
+          if (!detectedZipName) detectedZipName = file.name;
+          const zip = await JSZip.loadAsync(file);
+          const zipKeys = Object.keys(zip.files).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+          for (const key of zipKeys) {
+            const zEntry = zip.files[key];
+            if (zEntry.dir || !isValidVideoFileName(key)) continue;
+            const rawBlob = await zEntry.async('blob');
+            const cleanName = key.split('/').pop();
+            const typedBlob = new Blob([rawBlob], { type: getMimeByFileName(cleanName) });
+            entries.push({ fileName: cleanName, blob: typedBlob });
+          }
+        } else if (isValidVideoFileName(file.name)) {
+          entries.push({ fileName: file.name, blob: file });
+        }
+      }
+      return { entries, detectedZipName };
+    }
+
+    async function handlePickBatchFiles(fileList, track) {
+      if (!fileList || !fileList.length) return;
+      const progressEl = document.getElementById(track === 'main' ? 'mainZipProgress' : 'rawZipProgress');
+      progressEl.textContent = '正在解压并智能识别人物封面，请稍候...';
+
+      try {
+        const { entries, detectedZipName } = await extractVideoEntriesFromFileList(fileList);
+        if (!entries.length) {
+          progressEl.textContent = '未检测到有效视频文件（支持 MP4 / MOV / WebM）';
+          return;
+        }
+
+        if (track === 'main') {
+          const nameInput = document.getElementById('fieldBatchName');
+          if (!nameInput.value.trim()) {
+            nameInput.value = detectedZipName || `${entries[0].fileName.replace(/\.[^.]+$/, '')}等${entries.length}条.zip`;
+          }
+
+          const newVideos = [];
+          for (let i = 0; i < entries.length; i++) {
+            const item = entries[i];
+            progressEl.textContent = `正在解析成片 (${i + 1}/${entries.length})：${item.fileName}`;
+            const vidId = `vid-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`;
+            const info = await inspectVideoBlob(item.blob, item.fileName);
+
+            const localUrl = URL.createObjectURL(item.blob);
+            sessionMediaMap.set(vidId, { mainUrl: localUrl, rawUrl: '' });
+            await persistMediaBlob(vidId, 'main', item.blob);
+
+            let cloudUrl = '';
+            if (isCloudStorageReady()) {
+              try {
+                cloudUrl = await uploadBlobToCloudStorage(item.blob, `batches/${vidId}/${item.fileName}`);
+              } catch (e) {
+                console.warn('云存储上传失败，保留本地流:', e);
+              }
+            }
+
+            newVideos.push({
+              id: vidId,
+              fileName: item.fileName,
+              mainUrl: cloudUrl,
+              durationSec: info.durationSec,
+              format: document.getElementById('fieldVideoFormat').value || '口播',
+              caption: '',
+              hasRaw: false,
+              rawFileName: '',
+              rawUrl: '',
+              reuseCount: 0,
+              thumbUrl: info.thumbUrl
+            });
+          }
+
+          draftMainVideos = newVideos;
+          progressEl.textContent = `已成功解析 ${newVideos.length} 条成片视频（已自动识别清晰人物封面）`;
+        } else {
+          draftRawVideos = entries;
+          document.getElementById('fieldHasRaw').checked = true;
+          progressEl.textContent = `已加载 ${entries.length} 条原视频，保存批次时将自动按序关联`;
+        }
+      } catch (err) {
+        console.error(err);
+        progressEl.textContent = '解压失败，请检查文件是否损坏';
+      }
+    }
+
+    async function handleSaveBatch(event) {
+      event.preventDefault();
+      const editId = document.getElementById('editBatchId').value;
+      const category = document.getElementById('batchCategory').value || 'kol';
+      const appName = document.getElementById('fieldAppName').value;
+      const region = document.getElementById('fieldRegion').value;
+      const videoFormat = document.getElementById('fieldVideoFormat').value;
+      const batchName = document.getElementById('fieldBatchName').value.trim();
+      const producedDate = document.getElementById('fieldProducedDate').value;
+      const agencyName = document.getElementById('fieldAgencyName').value.trim();
+      const costUsd = Number(document.getElementById('fieldCostUsd').value) || 0;
+      const reuseCount = Number(document.getElementById('fieldReuseCount').value) || 0;
+      const batchCaption = document.getElementById('fieldBatchCaption').value.trim();
+      const hasRawChecked = document.getElementById('fieldHasRaw').checked;
+      const driveUrl = document.getElementById('fieldDriveUrl').value.trim();
+      const notes = document.getElementById('fieldNotes').value.trim();
+
+      let videos = draftMainVideos.length
+        ? draftMainVideos
+        : Array.from({ length: 10 }, (_, i) => ({
+            id: `vid-${Date.now()}-${i}`,
+            fileName: `${batchName.replace(/\.zip$/i, '')}_${String(i + 1).padStart(2, '0')}.mp4`,
+            mainUrl: '',
+            durationSec: 15,
+            format: videoFormat,
+            caption: '',
+            hasRaw: hasRawChecked,
+            rawFileName: '',
+            rawUrl: '',
+            reuseCount: 0,
+            thumbUrl: makeDemoThumb(`# ${i + 1}`, `${appName} · ${videoFormat}`)
+          }));
+
+      // 关联配套原视频 ZIP
+      if (draftRawVideos.length > 0) {
+        for (let i = 0; i < videos.length; i++) {
+          const rawItem = draftRawVideos[i];
+          if (!rawItem) continue;
+          const vid = videos[i];
+          vid.hasRaw = true;
+          vid.rawFileName = rawItem.fileName;
+          const existingMedia = sessionMediaMap.get(vid.id) || { mainUrl: '', rawUrl: '' };
+          existingMedia.rawUrl = URL.createObjectURL(rawItem.blob);
+          sessionMediaMap.set(vid.id, existingMedia);
+          await persistMediaBlob(vid.id, 'raw', rawItem.blob);
+
+          if (isCloudStorageReady()) {
+            try {
+              vid.rawUrl = await uploadBlobToCloudStorage(rawItem.blob, `batches/${vid.id}/raw_${rawItem.fileName}`);
+            } catch (_) {}
+          }
+        }
+      } else if (hasRawChecked) {
+        videos.forEach(v => { v.hasRaw = true; });
+      }
+
+      if (editId) {
+        const idx = state.data.batches.findIndex(b => b.id === editId);
+        if (idx !== -1) {
+          state.data.batches[idx] = {
+            ...state.data.batches[idx],
+            category,
+            appName,
+            region,
+            videoFormat,
+            batchName,
+            producedDate,
+            agencyName,
+            costUsd,
+            reuseCount,
+            batchCaption,
+            hasRaw: hasRawChecked || videos.some(v => v.hasRaw),
+            driveUrl,
+            notes,
+            videos
+          };
+        }
+        showToast('批次已更新');
+      } else {
+        state.data.batches.unshift({
+          id: `batch-${Date.now()}`,
+          category,
+          appName,
+          region,
+          videoFormat,
+          batchName,
+          producedDate,
+          agencyName,
+          costUsd,
+          reuseCount,
+          batchCaption,
+          hasRaw: hasRawChecked || videos.some(v => v.hasRaw),
+          driveUrl,
+          notes,
+          videos
+        });
+        showToast('新批次已保存');
+      }
+
+      saveWorkspaceData();
+      closeBatchModal();
+      render();
+    }
+
+    function changeBatchReuse(batchId, delta) {
+      const batch = state.data.batches.find(b => b.id === batchId);
+      if (!batch) return;
+      batch.reuseCount = Math.max(0, (Number(batch.reuseCount) || 0) + delta);
+      saveWorkspaceData();
+      render();
+    }
+
+    function requestDeleteBatch(batchId) {
+      const batch = state.data.batches.find(b => b.id === batchId);
+      if (!batch) return;
+      openConfirmModal(
+        '删除批次确认',
+        `确定要删除「${batch.batchName}」及其全部 ${batch.videos ? batch.videos.length : 0} 条视频记录吗？此操作不可撤销。`,
+        async () => {
+          for (const v of (batch.videos || [])) {
+            sessionMediaMap.delete(v.id);
+            await deletePersistedMedia(v.id);
+          }
+          state.data.batches = state.data.batches.filter(b => b.id !== batchId);
+          saveWorkspaceData();
+          render();
+          showToast('批次已删除');
+        }
+      );
+    }
+
+    /**
+     * =======================================================================
+     * 4. 批次详情弹窗、逐条播放、单条视频补充与打包下载 ZIP
+     * =======================================================================
+     */
+    function openBatchDetail(batchId, videoId = null) {
+      const batch = state.data.batches.find(b => b.id === batchId);
+      if (!batch) return;
+      const videos = batch.videos || [];
+      detailState.batchId = batchId;
+      detailState.activeVideoId = videoId || (videos[0] ? videos[0].id : null);
+      detailState.playTrack = 'main';
+
+      renderBatchDetailModal();
+      const modal = document.getElementById('batchDetailModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closeBatchDetailModal() {
+      const modal = document.getElementById('batchDetailModal');
+      const vidEl = modal.querySelector('video');
+      if (vidEl) vidEl.pause();
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      detailState.batchId = null;
+    }
+
+    function selectDetailVideo(videoId) {
+      detailState.activeVideoId = videoId;
+      detailState.playTrack = 'main';
+      renderBatchDetailModal();
+      lucide.createIcons();
+    }
+
+    function switchDetailTrack(track) {
+      detailState.playTrack = track;
+      renderBatchDetailModal();
+      lucide.createIcons();
+    }
+
+    function updateBatchUnifiedCaption(batchId, val) {
+      const batch = state.data.batches.find(b => b.id === batchId);
+      if (!batch) return;
+      batch.batchCaption = val;
+      saveWorkspaceData();
+      render();
+    }
+
+    async function handleSingleVideoTrackUpload(batchId, videoId, track, fileList) {
+      if (!fileList || !fileList.length) return;
+      const file = fileList[0];
+      const batch = state.data.batches.find(b => b.id === batchId);
+      if (!batch) return;
+      const vid = (batch.videos || []).find(v => v.id === videoId);
+      if (!vid) return;
+
+      const localUrl = URL.createObjectURL(file);
+      const entry = sessionMediaMap.get(videoId) || { mainUrl: '', rawUrl: '' };
+
+      if (track === 'main') {
+        entry.mainUrl = localUrl;
+        vid.fileName = file.name;
+        const info = await inspectVideoBlob(file, file.name);
+        vid.thumbUrl = info.thumbUrl;
+        vid.durationSec = info.durationSec;
+        await persistMediaBlob(videoId, 'main', file);
+        if (isCloudStorageReady()) {
+          try {
+            vid.mainUrl = await uploadBlobToCloudStorage(file, `batches/${videoId}/${file.name}`);
+          } catch (_) {}
+        }
+      } else {
+        entry.rawUrl = localUrl;
+        vid.hasRaw = true;
+        vid.rawFileName = file.name;
+        batch.hasRaw = true;
+        await persistMediaBlob(videoId, 'raw', file);
+        if (isCloudStorageReady()) {
+          try {
+            vid.rawUrl = await uploadBlobToCloudStorage(file, `batches/${videoId}/raw_${file.name}`);
+          } catch (_) {}
+        }
+      }
+
+      sessionMediaMap.set(videoId, entry);
+      saveWorkspaceData();
+      renderBatchDetailModal();
+      render();
+      lucide.createIcons();
+      showToast(track === 'main' ? '成片视频已更新' : '原视频已上传关联');
+    }
+
+    function renderBatchDetailModal() {
+      const container = document.getElementById('batchDetailContainer');
+      const batch = state.data.batches.find(b => b.id === detailState.batchId);
+      if (!batch) return;
+
+      const isEdit = state.data.mode === 'edit';
+      const videos = batch.videos || [];
+      const activeVid = videos.find(v => v.id === detailState.activeVideoId) || videos[0];
+      const activeIdx = videos.findIndex(v => v.id === (activeVid && activeVid.id));
+      const mediaUrls = getPlayableMediaUrls(activeVid);
+      const currentStreamUrl = detailState.playTrack === 'raw' ? mediaUrls.rawUrl : mediaUrls.mainUrl;
+      const effectiveCaption = (activeVid && activeVid.caption && activeVid.caption.trim())
+        ? activeVid.caption.trim()
+        : (batch.batchCaption || '').trim();
+
+      container.innerHTML = `
+        <!-- 顶部标题与操作栏 -->
+        <div class="px-4 sm:px-6 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-white shrink-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="px-2 py-0.5 rounded-lg border text-xs font-bold ${getAppBadgeClass(batch.appName)}">${escapeHtml(batch.appName)}</span>
+            <h3 class="text-sm sm:text-base font-bold text-slate-900 truncate">${escapeHtml(batch.batchName)}</h3>
+            <span class="text-xs text-slate-400 shrink-0">(${videos.length} 条)</span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5">
+            ${batch.driveUrl ? `
+              <a href="${escapeHtml(batch.driveUrl)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-semibold">
+                <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                <span>网盘整包</span>
+              </a>
+            ` : ''}
+            ${isEdit ? `
+              <button type="button" onclick="reExtractBatchPortraits('${batch.id}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold cursor-pointer">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                <span>重抽人物封面</span>
+              </button>
+            ` : ''}
+            <button type="button" onclick="downloadBatchZip('${batch.id}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer">
+              <i data-lucide="archive" class="w-3.5 h-3.5"></i>
+              <span>打包下载 ZIP</span>
+            </button>
+            <button type="button" onclick="closeBatchDetailModal()" class="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- 主体双栏 -->
+        <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+          <!-- 左侧：视频播放器与原视频切换 -->
+          <div class="w-full lg:w-[44%] bg-slate-950 text-white flex flex-col justify-between p-4 shrink-0">
+            <div class="flex items-center justify-between gap-2 pb-2">
+              <div class="inline-flex bg-slate-900 p-1 rounded-xl border border-slate-800 text-xs">
+                <button type="button" onclick="switchDetailTrack('main')" class="px-3 py-1 rounded-lg font-semibold cursor-pointer ${detailState.playTrack === 'main' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}">
+                  成片视频
+                </button>
+                <button type="button" onclick="switchDetailTrack('raw')" class="px-3 py-1 rounded-lg font-semibold cursor-pointer ${detailState.playTrack === 'raw' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'}">
+                  原视频 ${activeVid && activeVid.hasRaw ? '✓' : ''}
+                </button>
+              </div>
+              <span class="text-xs text-slate-400 truncate max-w-[180px]">#${activeIdx + 1} ${escapeHtml(activeVid ? activeVid.fileName : '')}</span>
+            </div>
+
+            <div class="flex-1 min-h-[220px] flex items-center justify-center bg-black rounded-2xl overflow-hidden border border-slate-800 relative">
+              ${currentStreamUrl ? `
+                <video src="${escapeHtml(currentStreamUrl)}" controls autoplay playsinline class="w-full h-full max-h-[54vh] object-contain"></video>
+              ` : `
+                <div class="text-center p-6 space-y-2.5">
+                  <img src="${activeVid && activeVid.thumbUrl ? activeVid.thumbUrl : ''}" class="w-28 h-36 object-cover rounded-xl mx-auto opacity-60 border border-slate-700" />
+                  <p class="text-xs text-slate-300 font-medium">${detailState.playTrack === 'raw' ? '当前条暂未挂载原视频流' : '当前条为台账预览封面（未挂载本地视频流）'}</p>
+                  ${isEdit && activeVid ? `
+                    <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer">
+                      <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                      <span>${detailState.playTrack === 'raw' ? '上传此条原视频' : '上传此条成片视频'}</span>
+                      <input type="file" accept="video/*" onchange="handleSingleVideoTrackUpload('${batch.id}', '${activeVid.id}', '${detailState.playTrack}', this.files)" class="hidden" />
+                    </label>
+                  ` : ''}
+                </div>
+              `}
+            </div>
+
+            <!-- 底部快速操作 -->
+            ${activeVid ? `
+              <div class="pt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <label class="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                  <input type="checkbox" ${activeVid.hasRaw ? 'checked' : ''} ${!isEdit ? 'disabled' : ''} onchange="toggleSingleVideoHasRaw('${batch.id}', '${activeVid.id}', this.checked)" class="accent-emerald-500 rounded" />
+                  <span>标记有原视频</span>
+                </label>
+
+                ${isEdit ? `
+                  <div class="flex items-center gap-1.5">
+                    <label class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">
+                      替换成片
+                      <input type="file" accept="video/*" onchange="handleSingleVideoTrackUpload('${batch.id}', '${activeVid.id}', 'main', this.files)" class="hidden" />
+                    </label>
+                    <label class="px-2.5 py-1 rounded-lg bg-emerald-900/70 hover:bg-emerald-800 text-emerald-200 cursor-pointer">
+                      上传原视频
+                      <input type="file" accept="video/*" onchange="handleSingleVideoTrackUpload('${batch.id}', '${activeVid.id}', 'raw', this.files)" class="hidden" />
+                    </label>
+                  </div>
+                ` : ''}
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- 右侧：统一文案编辑 + 全部视频列表 -->
+          <div class="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-50/70">
+            <!-- 本批统一文案区 -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-slate-800">本批统一文案（整批通用）</span>
+                ${effectiveCaption ? `
+                  <button type="button" onclick="copyTextToClipboard('${escapeJs(effectiveCaption)}', '文案已复制')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold cursor-pointer">
+                    <i data-lucide="copy" class="w-3 h-3"></i>
+                    <span>复制当前生效文案</span>
+                  </button>
+                ` : ''}
+              </div>
+              ${isEdit ? `
+                <textarea
+                  rows="2"
+                  oninput="updateBatchUnifiedCaption('${batch.id}', this.value)"
+                  placeholder="填写本批统一文案（留空则表示暂无统一文案）..."
+                  class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500"
+                >${escapeHtml(batch.batchCaption || '')}</textarea>
+              ` : `
+                <p class="text-xs text-slate-700 bg-slate-50 rounded-xl p-2.5">${escapeHtml(batch.batchCaption || '暂无统一文案')}</p>
+              `}
+            </div>
+
+            <!-- 逐条视频列表 -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-bold text-slate-800">全部视频明细（点击切换播放）</span>
+                <span class="text-slate-400">单条支持独立微调文案与复用计数</span>
+              </div>
+
+              <div class="space-y-2">
+                ${videos.map((vid, idx) => {
+                  const isSelected = activeVid && vid.id === activeVid.id;
+                  const u = getPlayableMediaUrls(vid);
+                  return `
+                    <div
+                      onclick="selectDetailVideo('${vid.id}')"
+                      class="rounded-xl border p-2.5 flex items-center gap-3 cursor-pointer transition ${isSelected ? 'bg-indigo-50/70 border-indigo-400 shadow-2xs' : 'bg-white border-slate-200 hover:border-slate-300'}"
+                    >
+                      <div class="relative w-12 h-16 rounded-lg overflow-hidden bg-slate-900 shrink-0">
+                        <img src="${vid.thumbUrl || makeDemoThumb('#' + (idx + 1), '')}" class="w-full h-full object-cover" />
+                        <span class="absolute top-0.5 left-0.5 px-1 rounded bg-black/65 text-white text-[9px] font-bold">#${idx + 1}</span>
+                      </div>
+
+                      <div class="flex-1 min-w-0 space-y-1.5" onclick="event.stopPropagation()">
+                        <div class="flex items-center justify-between gap-2" onclick="selectDetailVideo('${vid.id}')">
+                          <p class="text-xs font-bold text-slate-900 truncate">${escapeHtml(vid.fileName)}</p>
+                          <div class="flex items-center gap-1 shrink-0">
+                            ${u.mainUrl ? `<span class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-semibold">可播</span>` : ''}
+                            ${vid.hasRaw ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-semibold">原视频</span>` : ''}
+                            <span class="text-[11px] text-slate-400">${vid.durationSec || 12}s</span>
+                          </div>
+                        </div>
+
+                        <div class="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value="${escapeHtml(vid.caption || '')}"
+                            ${!isEdit ? 'readonly' : ''}
+                            oninput="updateVideoCaption('${batch.id}', '${vid.id}', this.value)"
+                            placeholder="${batch.batchCaption ? '默认继承本批统一文案（可填单条微调）' : '选填单条文案...'}"
+                            class="flex-1 px-2.5 py-1 text-[11px] bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500"
+                          />
+                          <div class="inline-flex items-center gap-1 bg-slate-100 px-1.5 py-0.5 rounded-lg text-[11px] shrink-0">
+                            <span class="text-slate-500">复用</span>
+                            ${isEdit ? `<button type="button" onclick="changeSingleVideoReuse('${batch.id}', '${vid.id}', -1)" class="w-4 h-4 rounded bg-white text-slate-700 font-bold cursor-pointer">-</button>` : ''}
+                            <span class="px-1 font-bold text-indigo-700">${Number(vid.reuseCount || 0)}</span>
+                            ${isEdit ? `<button type="button" onclick="changeSingleVideoReuse('${batch.id}', '${vid.id}', 1)" class="w-4 h-4 rounded bg-white text-slate-700 font-bold cursor-pointer">+</button>` : ''}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    /**
+     * 一键打包下载整批次视频（成片 + 原视频 + 文案明细 TXT）
+     */
+    async function downloadBatchZip(batchId) {
+      const batch = state.data.batches.find(b => b.id === batchId);
+      if (!batch) return;
+
+      showToast('正在打包批次文件，请稍候...');
+      const zip = new JSZip();
+      const mainFolder = zip.folder('成片视频');
+      const rawFolder = zip.folder('原视频');
+
+      const lines = [
+        `批次名称：${batch.batchName}`,
+        `产品 App：${batch.appName} | 地区：${batch.region} | 形式：${batch.videoFormat}`,
+        `合作中介：${batch.agencyName || '-'} | 产出日期：${batch.producedDate || '-'}`,
+        `本批统一文案：${batch.batchCaption || '（无）'}`,
+        `备注：${batch.notes || '（无）'}`,
+        `----------------------------------------`,
+        `视频明细：`
+      ];
+
+      let fetchedFiles = 0;
+      const videos = batch.videos || [];
+      for (let i = 0; i < videos.length; i++) {
+        const vid = videos[i];
+        const urls = getPlayableMediaUrls(vid);
+        const cap = (vid.caption || '').trim() || (batch.batchCaption || '').trim() || '（无文案）';
+        lines.push(`${i + 1}. ${vid.fileName} | 复用:${vid.reuseCount || 0}次 | 原视频:${vid.hasRaw ? '有' : '无'} | 文案:${cap}`);
+
+        if (urls.mainUrl) {
+          try {
+            const resp = await fetch(urls.mainUrl);
+            const blob = await resp.blob();
+            mainFolder.file(vid.fileName || `video_${i + 1}.mp4`, blob);
+            fetchedFiles++;
+          } catch (_) {}
+        }
+        if (urls.rawUrl) {
+          try {
+            const resp = await fetch(urls.rawUrl);
+            const blob = await resp.blob();
+            rawFolder.file(vid.rawFileName || `RAW_${vid.fileName || `video_${i + 1}.mp4`}`, blob);
+            fetchedFiles++;
+          } catch (_) {}
+        }
+      }
+
+      zip.file('批次文案与明细.txt', lines.join('\n'));
+      const outBlob = await zip.generateAsync({ type: 'blob' });
+      const a = document.createElement('a');
+      const baseName = (batch.batchName || 'batch').replace(/\.zip$/i, '');
+      a.href = URL.createObjectURL(outBlob);
+      a.download = `${baseName}_打包导出.zip`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+
+      showToast(fetchedFiles > 0 ? `打包完成（含 ${fetchedFiles} 个视频文件及文案明细）` : '已导出批次文案明细（当前批次暂无本地视频流）');
+    }
+
+    /**
+     * =======================================================================
+     * 5. 中介档案、台账 JSON 导入导出、通用弹窗与剪贴板工具
+     * =======================================================================
+     */
+    function openAgencyModal(agencyId = null) {
+      const modal = document.getElementById('agencyModal');
+      if (agencyId) {
+        const ag = state.data.agencies.find(a => a.id === agencyId);
+        if (!ag) return;
+        document.getElementById('agencyModalTitle').textContent = '编辑中介 / 达人档案';
+        document.getElementById('editAgencyId').value = ag.id;
+        document.getElementById('agName').value = ag.name || '';
+        document.getElementById('agRegion').value = ag.region || '';
+        document.getElementById('agSkill').value = ag.skillFormat || '';
+        document.getElementById('agNotes').value = ag.notes || '';
+      } else {
+        document.getElementById('agencyModalTitle').textContent = '新增中介 / 达人档案';
+        document.getElementById('editAgencyId').value = '';
+        document.getElementById('agName').value = '';
+        document.getElementById('agRegion').value = 'AR / TR';
+        document.getElementById('agSkill').value = '口播 / 对口型';
+        document.getElementById('agNotes').value = '';
+      }
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closeAgencyModal() {
+      document.getElementById('agencyModal').classList.add('hidden');
+      document.getElementById('agencyModal').classList.remove('flex');
+    }
+
+    function handleSaveAgency(event) {
+      event.preventDefault();
+      const id = document.getElementById('editAgencyId').value;
+      const name = document.getElementById('agName').value.trim();
+      const region = document.getElementById('agRegion').value.trim();
+      const skillFormat = document.getElementById('agSkill').value.trim();
+      const notes = document.getElementById('agNotes').value.trim();
+
+      if (id) {
+        const idx = state.data.agencies.findIndex(a => a.id === id);
+        if (idx !== -1) state.data.agencies[idx] = { ...state.data.agencies[idx], name, region, skillFormat, notes };
+      } else {
+        state.data.agencies.unshift({ id: `ag-${Date.now()}`, name, region, skillFormat, notes });
+      }
+      saveWorkspaceData();
+      closeAgencyModal();
+      render();
+      showToast('中介档案已保存');
+    }
+
+    function requestDeleteAgency(id) {
+      const ag = state.data.agencies.find(a => a.id === id);
+      if (!ag) return;
+      openConfirmModal('删除中介档案', `确定要删除「${ag.name}」的档案记录吗？`, () => {
+        state.data.agencies = state.data.agencies.filter(a => a.id !== id);
+        saveWorkspaceData();
+        render();
+        showToast('已删除中介档案');
+      });
+    }
+
+    function exportBackupJson() {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        version: 'v2',
+        data: state.data
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `KOL台账备份_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      showToast('台账 JSON 已导出');
+    }
+
+    function importBackupJson(fileList) {
+      if (!fileList || !fileList.length) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          const incoming = parsed.data || parsed;
+          if (!incoming || !Array.isArray(incoming.batches)) {
+            showToast('台账文件格式不正确');
+            return;
+          }
+          state.data = {
+            mode: incoming.mode === 'public' ? 'public' : 'edit',
+            batches: incoming.batches,
+            agencies: Array.isArray(incoming.agencies) ? incoming.agencies : state.data.agencies
+          };
+          saveWorkspaceData();
+          render();
+          showToast(`成功导入 ${state.data.batches.length} 个批次台账`);
+        } catch (_) {
+          showToast('JSON 解析失败，请检查文件');
+        }
+      };
+      reader.readAsText(fileList[0]);
+    }
+
+    function requestRestoreDefault() {
+      openConfirmModal('恢复默认示例数据', '此操作会用初始示例数据替换当前台账列表，建议先点击「导出台账」备份。确定继续吗？', () => {
+        state.data = buildDefaultData();
+        saveWorkspaceData();
+        render();
+        showToast('已恢复初始示例数据');
+      });
+    }
+
+    function openConfirmModal(title, desc, onConfirm) {
+      document.getElementById('confirmTitle').textContent = title;
+      document.getElementById('confirmDesc').textContent = desc;
+      state.confirmAction = onConfirm;
+      const btn = document.getElementById('confirmBtn');
+      btn.onclick = async () => {
+        closeConfirmModal();
+        if (typeof state.confirmAction === 'function') await state.confirmAction();
+      };
+      const modal = document.getElementById('confirmModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeConfirmModal() {
+      const modal = document.getElementById('confirmModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function copyTextToClipboard(text, successMsg = '已复制') {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(successMsg);
+      } catch (_) {
+        showToast('复制失败，请手动复制');
+      }
+      document.body.removeChild(ta);
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      const txt = document.getElementById('toastText');
+      if (!el || !txt) return;
+      txt.textContent = msg;
+      el.classList.remove('hidden');
+      el.classList.add('flex');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.add('hidden');
+        el.classList.remove('flex');
+      }, 2800);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function escapeJs(str) {
+      return String(str ?? '')
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/\n/g, '\\n')
+        .replace(/\r/g, '');
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      updateStorageBadgeUI();
+      setMode(state.data.mode || 'edit');
+      syncFilterUI();
+      render();
+      hydrateMediaFromIndexedDb();
+    });
+  </script>
+</body>
+</html>
