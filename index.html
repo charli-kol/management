@@ -271,6 +271,7 @@
             <select id="batchFormat" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-medium focus:outline-none focus:border-indigo-500 bg-white">
               <option value="口播">口播</option>
               <option value="对口型">对口型</option>
+              <option value="口播+对口型">口播 + 对口型（混合批次）</option>
             </select>
           </div>
         </div>
@@ -1650,7 +1651,7 @@
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span class="px-2 py-0.5 rounded-md text-xs font-bold border ${getProductBadgeClass(batch.product)}">${escapeHtml(batch.product)}</span>
                   <span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-700">${escapeHtml(batch.region)}</span>
-                  <span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-indigo-50 text-indigo-700">${escapeHtml(batch.format)}</span>
+                  <span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-indigo-50 text-indigo-700">${escapeHtml(batch.format || (new Set(videos.map(v => v.format).filter(Boolean)).size > 1 ? '口播+对口型' : (videos[0]?.format || '')))}</span>
                   <span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-700">${videos.length} 条</span>
                 </div>
 
@@ -1706,30 +1707,30 @@
 
             <!-- 整批上传视频缩略图网格（仅展示上传成片，不混入原视频） -->
             <div class="p-5">
-              <div class="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2.5">
-                ${previewVideos.map((v, idx) => {
-                  const media = getPlayableMediaUrls(v.id);
-                  const hasPlayable = Boolean(media.mainUrl);
-                  return `
-                    <div onclick="openBatchDetail('${batch.id}', '${v.id}')" class="group cursor-pointer">
-                      <div class="relative aspect-[9/16] rounded-xl overflow-hidden border border-slate-200/90 flex items-center justify-center transition group-hover:ring-2 group-hover:ring-indigo-500" style="background-color: ${v.thumbColor || pickThumbColor(idx)}">
-                        ${v.thumbUrl ? `<img src="${v.thumbUrl}" alt="${escapeHtml(v.name)}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />` : `
-                          <div class="text-center p-2">
-                            <span class="text-xs font-extrabold text-slate-700/70">#${String(idx + 1).padStart(2, '0')}</span>
+              ${(() => {
+                const isMixed = batch.format === '口播+对口型' || new Set(videos.map(v => v.format || inferVideoFormatFromName(v.name)).filter(Boolean)).size > 1;
+                const groups = isMixed ? [
+                  { label: '口播', items: previewVideos.filter(v => (v.format || inferVideoFormatFromName(v.name)) === '口播') },
+                  { label: '对口型', items: previewVideos.filter(v => (v.format || inferVideoFormatFromName(v.name)) === '对口型') },
+                  { label: '待确认形式', items: previewVideos.filter(v => !(v.format || inferVideoFormatFromName(v.name))) }
+                ].filter(g => g.items.length) : [{ label: '', items: previewVideos }];
+                return groups.map(group => `
+                  <section class="mb-4 last:mb-0">
+                    ${group.label ? `<div class="flex items-center gap-2 mb-2"><span class="text-xs font-bold text-slate-700">${group.label}</span><span class="text-[10px] text-slate-400">${group.items.length} 条</span></div>` : ''}
+                    <div class="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2.5">
+                      ${group.items.map((v, idx) => `
+                        <div onclick="openBatchDetail('${batch.id}', '${v.id}')" class="group cursor-pointer">
+                          <div class="relative aspect-[9/16] rounded-xl overflow-hidden border border-slate-200/90 flex items-center justify-center transition group-hover:ring-2 group-hover:ring-indigo-500" style="background-color: ${v.thumbColor || pickThumbColor(idx)}">
+                            ${v.thumbUrl ? `<img src="${v.thumbUrl}" alt="${escapeHtml(v.name)}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />` : `<div class="text-center p-2"><span class="text-xs font-extrabold text-slate-700/70">#${String(idx + 1).padStart(2, '0')}</span></div>`}
+                            <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-slate-900/75 text-white text-[10px] font-medium">${escapeHtml(v.duration || '00:15')}</span>
                           </div>
-                        `}
-                        <div class="absolute inset-0 bg-transparent group-hover:bg-slate-900/10 transition pointer-events-none"></div>
-                        <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-slate-900/75 text-white text-[10px] font-medium">
-                          ${escapeHtml(v.duration || '00:15')}
-                        </span>
-                      </div>
-                      <p class="mt-1.5 text-[11px] font-medium text-slate-600 truncate group-hover:text-indigo-600" title="${escapeHtml(v.name)}">
-                        ${escapeHtml(v.name)}
-                      </p>
+                          <p class="mt-1.5 text-[11px] font-medium text-slate-600 truncate group-hover:text-indigo-600" title="${escapeHtml(v.name)}">${escapeHtml(v.name)}</p>
+                        </div>
+                      `).join('')}
                     </div>
-                  `;
-                }).join('')}
-              </div>
+                  </section>
+                `).join('');
+              })()}
 
               ${remainCount > 0 ? `
                 <div class="mt-3 text-right">
@@ -1879,6 +1880,7 @@
         state.draftVideos = [];
       }
 
+      resolveDraftVideoFormats();
       renderDraftVideoList();
       modal.classList.remove('hidden');
       safeRenderIcons();
@@ -1888,34 +1890,116 @@
       document.getElementById('batchModal').classList.add('hidden');
     }
 
+    function inferVideoFormatFromName(name = '') {
+      const n = String(name).toLowerCase();
+      if (/(对口型|口型|lip[ _-]?sync|lipsync|lip-sync|sync[ _-]?song|singing)/i.test(n)) return '对口型';
+      if (/(口播|talking|talk[ _-]?to[ _-]?camera|speech|monologue)/i.test(n)) return '口播';
+      return '';
+    }
+
+    function resolveDraftVideoFormats() {
+      const batchFormat = document.getElementById('batchFormat').value;
+      state.draftVideos.forEach(v => {
+        if (!v.format || v.format === '口播+对口型') {
+          v.format = inferVideoFormatFromName(v.name) || (batchFormat !== '口播+对口型' ? batchFormat : '');
+        }
+      });
+    }
+
+    async function handleDraftCoverUpload(event, idx) {
+      const file = event.target.files && event.target.files[0];
+      if (!file || !file.type.startsWith('image/')) return;
+      try {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 480, scale = Math.min(1, maxW / img.width);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          if (state.draftVideos[idx]) {
+            state.draftVideos[idx].thumbUrl = canvas.toDataURL('image/jpeg', 0.82);
+            saveWorkspaceData();
+            renderDraftVideoList();
+            showToast('视频封面已更新');
+          }
+        };
+        img.onerror = () => showToast('图片读取失败，请更换图片');
+        img.src = dataUrl;
+      } catch (_) { showToast('封面上传失败'); }
+      event.target.value = '';
+    }
+
+    async function handleDraftRawUpload(event, idx) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const video = state.draftVideos[idx];
+      if (!video) return;
+      await persistMediaBlob(video.id, 'raw', file);
+      video.hasRaw = true;
+      video.rawFileName = file.name;
+      saveWorkspaceData();
+      renderDraftVideoList();
+      showToast('原视频已上传，可在逐条查看中播放');
+      event.target.value = '';
+    }
+
     function renderDraftVideoList() {
       const listEl = document.getElementById('draftVideoList');
       document.getElementById('draftVideoCount').textContent = state.draftVideos.length;
-
       if (state.draftVideos.length === 0) {
         listEl.innerHTML = `<div class="col-span-full text-center py-5 text-xs text-slate-400">拖入 ZIP 或点击上方补充条目</div>`;
         return;
       }
-
-      listEl.innerHTML = state.draftVideos.map((v, idx) => `
-        <div class="flex items-center gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200/80">
-          <div class="w-7 h-10 rounded overflow-hidden shrink-0 flex items-center justify-center text-[10px] font-bold text-slate-600" style="background-color: ${v.thumbColor || pickThumbColor(idx)}">
+      listEl.innerHTML = state.draftVideos.map((v, idx) => {
+        const rawReady = Boolean(getPlayableMediaUrls(v.id).rawUrl);
+        return `
+        <div class="flex items-start gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200/80">
+          <div class="w-12 h-16 rounded overflow-hidden shrink-0 flex items-center justify-center text-[10px] font-bold text-slate-600 bg-slate-200">
             ${v.thumbUrl ? `<img src="${v.thumbUrl}" class="w-full h-full object-cover" />` : `#${idx + 1}`}
           </div>
-          <div class="flex-1 min-w-0">
-            <input type="text" value="${escapeHtml(v.name)}" onchange="updateDraftVideo(${idx}, 'name', this.value)" class="w-full text-xs font-medium text-slate-800 bg-transparent border-b border-transparent focus:border-indigo-400 focus:outline-none truncate" />
-            <div class="flex items-center gap-2 mt-1 text-[11px] text-slate-500">
-              <span>${escapeHtml(v.duration || '00:15')}</span>
-              <label class="inline-flex items-center gap-1 cursor-pointer">
-                <input type="checkbox" ${v.hasRaw ? 'checked' : ''} onchange="updateDraftVideo(${idx}, 'hasRaw', this.checked)" class="rounded border-slate-300 text-indigo-600" />
-                <span>含原视频</span>
+          <div class="flex-1 min-w-0 space-y-1.5">
+            <input type="text" value="${escapeHtml(v.name)}" onchange="updateDraftVideo(${idx}, 'name', this.value); autoSetDraftFormat(${idx})" class="w-full text-xs font-medium text-slate-800 bg-transparent border-b border-transparent focus:border-indigo-400 focus:outline-none truncate" />
+            <div class="flex items-center gap-2">
+              <span class="text-[11px] text-slate-500">${escapeHtml(v.duration || '00:15')}</span>
+              <select onchange="updateDraftVideo(${idx}, 'format', this.value)" class="min-w-0 flex-1 text-[11px] border border-slate-200 rounded-md bg-white px-1.5 py-1 text-slate-700">
+                <option value="" ${!v.format ? 'selected' : ''}>选择视频形式</option>
+                <option value="口播" ${v.format === '口播' ? 'selected' : ''}>口播</option>
+                <option value="对口型" ${v.format === '对口型' ? 'selected' : ''}>对口型</option>
+              </select>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-[10px]">
+              <label class="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-white text-slate-600 cursor-pointer hover:border-indigo-300">
+                <i data-lucide="image" class="w-3 h-3"></i> 自选封面
+                <input type="file" accept="image/*" class="hidden" onchange="handleDraftCoverUpload(event, ${idx})" />
+              </label>
+              <label class="inline-flex items-center gap-1 px-2 py-1 rounded-md border ${rawReady ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-white text-slate-600'} cursor-pointer hover:border-emerald-300">
+                <i data-lucide="upload" class="w-3 h-3"></i> ${rawReady ? '更换原视频' : '上传原视频'}
+                <input type="file" accept="video/*" class="hidden" onchange="handleDraftRawUpload(event, ${idx})" />
+              </label>
+              ${rawReady ? (document.getElementById('batchId').value ? `<button type="button" onclick="openBatchDetail('${document.getElementById('batchId').value}', '${v.id}', 'raw')" class="text-emerald-700 font-semibold">查看原视频</button>` : `<span class="text-slate-400">保存批次后可查看</span>`) : ''}
+              <label class="inline-flex items-center gap-1 cursor-pointer text-slate-500">
+                <input type="checkbox" ${v.hasRaw ? 'checked' : ''} onchange="updateDraftVideo(${idx}, 'hasRaw', this.checked)" class="rounded border-slate-300 text-indigo-600" /> 含原视频
               </label>
             </div>
           </div>
           <button type="button" onclick="removeDraftVideo(${idx})" class="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
-        </div>
-      `).join('');
+        </div>`;
+      }).join('');
       safeRenderIcons();
+    }
+
+    function autoSetDraftFormat(idx) {
+      const v = state.draftVideos[idx];
+      if (!v) return;
+      v.format = inferVideoFormatFromName(v.name) || (document.getElementById('batchFormat').value !== '口播+对口型' ? document.getElementById('batchFormat').value : '');
+      renderDraftVideoList();
     }
 
     function updateDraftVideo(idx, key, val) {
@@ -1937,6 +2021,7 @@
         id: `v-${Date.now()}-${nextNum}`,
         name: `${String(nextNum).padStart(2, '0')}_创意视频.mp4`,
         duration: '00:15',
+        format: document.getElementById('batchFormat').value === '口播+对口型' ? '' : document.getElementById('batchFormat').value,
         hasRaw: document.getElementById('batchHasRaw').checked,
         reuseCount: 0,
         thumbColor: pickThumbColor(nextNum),
@@ -1997,6 +2082,7 @@
                 id: vid,
                 name: cleanName,
                 duration: info.duration,
+                format: inferVideoFormatFromName(cleanName) || (document.getElementById('batchFormat').value !== '口播+对口型' ? document.getElementById('batchFormat').value : ''),
                 hasRaw: isRawHint || document.getElementById('batchHasRaw').checked,
                 reuseCount: 0,
                 thumbColor: pickThumbColor(extractedItems.length),
@@ -2014,6 +2100,7 @@
             id: vid,
             name: file.name,
             duration: info.duration,
+            format: inferVideoFormatFromName(file.name) || (document.getElementById('batchFormat').value !== '口播+对口型' ? document.getElementById('batchFormat').value : ''),
             hasRaw: document.getElementById('batchHasRaw').checked,
             reuseCount: 0,
             thumbColor: pickThumbColor(extractedItems.length),
@@ -2054,10 +2141,16 @@
       const captionZh = document.getElementById('batchCaptionZh').value.trim();
       const notes = document.getElementById('batchNotes').value.trim();
 
+      resolveDraftVideoFormats();
+      if (state.draftVideos.some(v => !v.format)) {
+        showToast('混合批次请为每条视频选择「口播」或「对口型」');
+        return;
+      }
       const videos = state.draftVideos.length > 0 ? state.draftVideos : [{
         id: `v-${Date.now()}-1`,
         name: `${title}_01.mp4`,
         duration: '00:15',
+        format: format === '口播+对口型' ? '' : format,
         hasRaw,
         reuseCount: 0,
         thumbColor: pickThumbColor(0),
@@ -2071,7 +2164,7 @@
         category,
         product,
         region,
-        format,
+        format: (new Set(videos.map(v => v.format).filter(Boolean)).size > 1) ? '口播+对口型' : format,
         title,
         agency,
         cost,
@@ -2237,12 +2330,16 @@
                             <span class="text-xs font-bold text-slate-900 truncate">${escapeHtml(v.name)}</span>
                             <span class="text-[11px] text-slate-400 shrink-0">${escapeHtml(v.duration || '00:15')}</span>
                           </div>
+                          <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                            ${!isPublic ? `<select onclick="event.stopPropagation()" onchange="updateVideoFormat('${batch.id}', '${v.id}', this.value)" class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border-0"><option value="" ${!v.format ? 'selected' : ''}>待选择形式</option><option value="口播" ${v.format === '口播' ? 'selected' : ''}>口播</option><option value="对口型" ${v.format === '对口型' ? 'selected' : ''}>对口型</option></select>` : (v.format ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">${escapeHtml(v.format)}</span>` : '')}
+                            ${v.rawFileName ? `<span class="text-[10px] text-emerald-700">已关联原视频</span>` : ''}
+                          </div>
                           ${!isPublic ? `
                             <input type="text" value="${escapeHtml(v.note || '')}" placeholder="添加单条备注或专属文案..." onchange="updateVideoCaption('${batch.id}', '${v.id}', this.value)" onclick="event.stopPropagation()" class="mt-1.5 w-full text-xs text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-2 py-1 focus:outline-none focus:border-indigo-400" />
                           ` : (v.note ? `<p class="mt-1 text-xs text-slate-500">${escapeHtml(v.note)}</p>` : '')}
                         </div>
                       </div>
-
+                      ${!isPublic ? (vMedia.rawUrl ? `<button onclick="event.stopPropagation(); openBatchDetail('${batch.id}', '${v.id}', 'raw')" class="shrink-0 text-[10px] px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-semibold">查看原视频</button>` : `<label onclick="event.stopPropagation()" class="shrink-0 text-[10px] px-2 py-1 rounded-lg border border-slate-200 text-slate-600 cursor-pointer">上传原视频<input type="file" accept="video/*" class="hidden" onchange="attachSingleVideoFile(event, '${batch.id}', '${v.id}', 'raw')" /></label>`) : ''}
                     </div>
                   </div>
                 `;
@@ -2276,6 +2373,7 @@
       }
       if (vid && slot === 'raw') {
         vid.hasRaw = true;
+        vid.rawFileName = file.name;
         batch.hasRaw = true;
       }
 
@@ -2283,6 +2381,19 @@
       render();
       openBatchDetail(batchId, videoId, slot);
       showToast(slot === 'raw' ? '原视频已关联' : '上传视频已关联');
+    }
+
+    function updateVideoFormat(batchId, videoId, format) {
+      const batch = state.data.batches.find(b => b.id === batchId);
+      const vid = batch && (batch.videos || []).find(v => v.id === videoId);
+      if (!batch || !vid) return;
+      vid.format = format;
+      const formats = new Set((batch.videos || []).map(v => v.format).filter(Boolean));
+      batch.format = formats.size > 1 ? '口播+对口型' : (formats.size === 1 ? [...formats][0] : batch.format);
+      saveWorkspaceData();
+      render();
+      openBatchDetail(batchId, videoId, state.activeDetailSource || 'main');
+      showToast('视频形式已更新');
     }
 
     function updateVideoCaption(batchId, videoId, note) {
