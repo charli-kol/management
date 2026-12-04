@@ -286,7 +286,7 @@
             <input id="batchAgency" type="text" list="agencyDatalist" placeholder="选填或输入名称" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-indigo-500" />
             <datalist id="agencyDatalist"></datalist>
           </div>
-          <div>
+          <div id="batchCostField">
             <label class="block text-xs font-semibold text-slate-700 mb-1">采买金额 (USD)</label>
             <input id="batchCost" type="number" min="0" step="1" placeholder="850" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-indigo-500" />
           </div>
@@ -426,7 +426,7 @@
       </div>
       <form onsubmit="handleSaveGithubSyncConfig(event)" class="p-6 space-y-3.5">
         <div class="bg-indigo-50/70 border border-indigo-100 rounded-xl p-3 text-xs text-indigo-900 leading-relaxed">
-          配置一次后，你每次上传或修改批次，系统会自动将<b>全部人物预览图、统一文案与网盘链接</b>同步到你的 GitHub 仓库 <code class="px-1 py-0.5 bg-white rounded font-mono">data.json</code> 中；<b>同事直接打开你的 GitHub 网址就能看到完整内容，无需再导来导去</b>（Token 仅存你本机浏览器）。
+          配置一次后，上传或修改内容只会保存在当前浏览器。只有你手动点击<b>「发布同步到网页」</b>时，才会将<b>预览图、文案与网盘链接</b>写入 GitHub 仓库 <code class="px-1 py-0.5 bg-white rounded font-mono">data.json</code> 中；<b>同事直接打开你的 GitHub 网址就能看到完整内容，无需再导来导去</b>（Token 仅存你本机浏览器）。
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
@@ -452,15 +452,11 @@
           <label class="block text-xs font-semibold text-slate-700 mb-1">GitHub Personal Access Token *</label>
           <input id="ghToken" type="password" required placeholder="ghp_xxxxxxxxxxxxxxxxxxxx" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-indigo-500" />
         </div>
-        <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-          <input id="ghAutoSync" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
-          <span>每次上传或编辑后自动同步到网页</span>
-        </label>
         <div class="pt-2 flex items-center justify-between gap-2 border-t border-slate-100">
           <button type="button" onclick="clearGithubSyncConfig()" class="px-3 py-2 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 transition cursor-pointer">清除本机配置</button>
           <div class="flex items-center gap-2">
             <button type="button" onclick="closeGithubSyncModal()" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 transition cursor-pointer">取消</button>
-            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-xs transition cursor-pointer">保存并立即同步</button>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-xs transition cursor-pointer">保存配置</button>
           </div>
         </div>
       </form>
@@ -901,12 +897,12 @@
         console.warn('轻量备份写入失败，完整数据仍由 IndexedDB 保存:', err);
       }
       if (typeof window.__syncWorkspaceToCloud === 'function') window.__syncWorkspaceToCloud(state.data);
-      if (!skipGithubPush) scheduleGithubAutoPush();
+      // 本地编辑只保存到当前浏览器；只有用户点击“发布同步到网页”才写入 GitHub。
     }
 
     /**
      * =========================================================================
-     * 1.5 GitHub 仓库直连同步（自动写入仓库 data.json，刷新与同事访问自动加载）
+     * 1.5 GitHub 手动发布同步（仅点击发布按钮时写入仓库 data.json）
      * =========================================================================
      */
     let githubPushTimer = null;
@@ -969,7 +965,8 @@
       document.getElementById('ghBranch').value = cfg.branch || 'main';
       document.getElementById('ghFilePath').value = cfg.filePath || 'data.json';
       document.getElementById('ghToken').value = cfg.token || '';
-      document.getElementById('ghAutoSync').checked = cfg.autoSync !== false;
+      const autoSyncEl = document.getElementById('ghAutoSync');
+      if (autoSyncEl) autoSyncEl.checked = false;
       document.getElementById('githubSyncModal').classList.remove('hidden');
       safeRenderIcons();
     }
@@ -993,22 +990,17 @@
         branch: document.getElementById('ghBranch').value.trim() || 'main',
         filePath: (document.getElementById('ghFilePath').value.trim() || 'data.json').replace(/^\/+/, ''),
         token: document.getElementById('ghToken').value.trim(),
-        autoSync: document.getElementById('ghAutoSync').checked
+        autoSync: false
       };
       localStorage.setItem(GITHUB_SYNC_KEY, JSON.stringify(cfg));
       updateGithubSyncBadge();
       closeGithubSyncModal();
-      await pushWorkspaceToGithub(false);
+      showToast('GitHub 配置已保存。需要发布时，请手动点击「发布同步到网页」');
     }
 
     function scheduleGithubAutoPush() {
-      const cfg = getGithubSyncConfig();
-      if (!cfg || !cfg.autoSync || !cfg.owner || !cfg.repo || !cfg.token) return;
+      // 已停用自动同步：保留空函数兼容旧调用，只有手动点击发布按钮才会推送。
       clearTimeout(githubPushTimer);
-      updateGithubSyncBadge('等待合并同步...', 'busy');
-      githubPushTimer = setTimeout(() => {
-        pushWorkspaceToGithub(true);
-      }, 5000);
     }
 
     function utf8ToBase64(str) {
@@ -1105,7 +1097,7 @@
         isGithubPushing = false;
         if (pendingGithubPushAfterCurrent) {
           pendingGithubPushAfterCurrent = false;
-          scheduleGithubAutoPush();
+          // 不自动补发；等待用户手动点击同步按钮。
         }
       }
     }
@@ -1615,12 +1607,12 @@
       const batches = getFilteredBatches();
 
       const totalVideos = batches.reduce((acc, b) => acc + (b.videos ? b.videos.length : 0), 0);
-      const totalCost = batches.reduce((acc, b) => acc + (Number(b.cost) || 0), 0);
+      const totalCost = batches.filter(b => (b.category || 'kol') !== 'reedit').reduce((acc, b) => acc + (Number(b.cost) || 0), 0);
       const summaryEl = document.getElementById('summaryText');
       if (summaryEl) {
         summaryEl.textContent = isPublic
           ? `${batches.length} 个批次 · 共 ${totalVideos} 条视频`
-          : `${batches.length} 个批次 · 共 ${totalVideos} 条视频 · 采买 $${totalCost.toLocaleString()}`;
+          : (state.activeTab === 'reedit' ? `${batches.length} 个二剪批次 · 共 ${totalVideos} 条视频` : `${batches.length} 个批次 · 共 ${totalVideos} 条视频 · 采买 $${totalCost.toLocaleString()}`);
       }
 
       if (batches.length === 0) {
@@ -1639,8 +1631,15 @@
       container.innerHTML = batches.map(batch => {
         const videos = batch.videos || [];
         const isExpanded = expandedBatchIds.has(batch.id);
-        const previewVideos = isExpanded ? videos : videos.slice(0, 10);
-        const remainCount = Math.max(0, videos.length - 10);
+        const detectedFormats = new Set(videos.map(v => v.format || inferVideoFormatFromName(v.name)).filter(Boolean));
+        const isMixedBatch = batch.format === '口播+对口型' || detectedFormats.size > 1;
+        const allVideoGroups = isMixedBatch ? [
+          { label: '口播', items: videos.filter(v => (v.format || inferVideoFormatFromName(v.name)) === '口播') },
+          { label: '对口型', items: videos.filter(v => (v.format || inferVideoFormatFromName(v.name)) === '对口型') },
+          { label: '待确认形式', items: videos.filter(v => !(v.format || inferVideoFormatFromName(v.name))) }
+        ].filter(g => g.items.length) : [{ label: '', items: videos }];
+        const previewGroups = allVideoGroups.map(g => ({ ...g, previewItems: isExpanded ? g.items : g.items.slice(0, 10) }));
+        const remainCount = previewGroups.reduce((sum, g) => sum + Math.max(0, g.items.length - g.previewItems.length), 0);
         const hasDrive = Boolean(batch.driveUrl && batch.driveUrl.trim());
 
         return `
@@ -1662,7 +1661,7 @@
                   <div class="flex flex-wrap items-center gap-2 text-xs text-slate-400">
                     ${batch.agency ? `<span>${escapeHtml(batch.agency)}</span>` : ''}
                     ${batch.date ? `<span>· ${escapeHtml(batch.date)}</span>` : ''}
-                    ${(!isPublic && Number(batch.cost) > 0) ? `<span class="font-semibold text-slate-600">· $${Number(batch.cost).toLocaleString()}</span>` : ''}
+                    ${(!isPublic && batch.category !== 'reedit' && Number(batch.cost) > 0) ? `<span class="font-semibold text-slate-600">· $${Number(batch.cost).toLocaleString()}</span>` : ''}
                   </div>
                 </div>
               </div>
@@ -1708,17 +1707,11 @@
             <!-- 整批上传视频缩略图网格（仅展示上传成片，不混入原视频） -->
             <div class="p-5">
               ${(() => {
-                const isMixed = batch.format === '口播+对口型' || new Set(videos.map(v => v.format || inferVideoFormatFromName(v.name)).filter(Boolean)).size > 1;
-                const groups = isMixed ? [
-                  { label: '口播', items: previewVideos.filter(v => (v.format || inferVideoFormatFromName(v.name)) === '口播') },
-                  { label: '对口型', items: previewVideos.filter(v => (v.format || inferVideoFormatFromName(v.name)) === '对口型') },
-                  { label: '待确认形式', items: previewVideos.filter(v => !(v.format || inferVideoFormatFromName(v.name))) }
-                ].filter(g => g.items.length) : [{ label: '', items: previewVideos }];
-                return groups.map(group => `
+                return previewGroups.map(group => `
                   <section class="mb-4 last:mb-0">
                     ${group.label ? `<div class="flex items-center gap-2 mb-2"><span class="text-xs font-bold text-slate-700">${group.label}</span><span class="text-[10px] text-slate-400">${group.items.length} 条</span></div>` : ''}
                     <div class="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2.5">
-                      ${group.items.map((v, idx) => `
+                      ${group.previewItems.map((v, idx) => `
                         <div onclick="openBatchDetail('${batch.id}', '${v.id}')" class="group cursor-pointer">
                           <div class="relative aspect-[9/16] rounded-xl overflow-hidden border border-slate-200/90 flex items-center justify-center transition group-hover:ring-2 group-hover:ring-indigo-500" style="background-color: ${v.thumbColor || pickThumbColor(idx)}">
                             ${v.thumbUrl ? `<img src="${v.thumbUrl}" alt="${escapeHtml(v.name)}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />` : `<div class="text-center p-2"><span class="text-xs font-extrabold text-slate-700/70">#${String(idx + 1).padStart(2, '0')}</span></div>`}
@@ -1850,6 +1843,8 @@
 
       document.getElementById('zipProgressWrap').classList.add('hidden');
       document.getElementById('zipParseStatus').textContent = '自动拆分并智能提取人物出镜画面作为封面预览';
+      const costField = document.getElementById('batchCostField');
+      if (costField) costField.classList.toggle('hidden', defaultCategory === 'reedit');
 
       if (batchId) {
         const batch = state.data.batches.find(b => b.id === batchId);
@@ -1880,7 +1875,8 @@
         state.draftVideos = [];
       }
 
-      resolveDraftVideoFormats();
+      const actualCategory = document.getElementById('batchCategory').value || defaultCategory;
+      if (costField) costField.classList.toggle('hidden', actualCategory === 'reedit');
       renderDraftVideoList();
       modal.classList.remove('hidden');
       safeRenderIcons();
@@ -2133,7 +2129,7 @@
       const format = document.getElementById('batchFormat').value;
       const title = document.getElementById('batchTitle').value.trim();
       const agency = document.getElementById('batchAgency').value.trim();
-      const cost = Number(document.getElementById('batchCost').value) || 0;
+      const cost = category === 'reedit' ? 0 : (Number(document.getElementById('batchCost').value) || 0);
       const date = document.getElementById('batchDate').value;
       const driveUrl = document.getElementById('batchDriveUrl').value.trim();
       const hasRaw = document.getElementById('batchHasRaw').checked;
