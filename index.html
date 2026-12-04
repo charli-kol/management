@@ -713,8 +713,14 @@
     async function persistWorkspaceStateToIdb(dataObj) {
       try {
         const db = await openMediaDb();
-        const tx = db.transaction(IDB_STATE_STORE, 'readwrite');
-        tx.objectStore(IDB_STATE_STORE).put(JSON.parse(JSON.stringify(dataObj)), 'currentWorkspace');
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STATE_STORE, 'readwrite');
+          const store = tx.objectStore(IDB_STATE_STORE);
+          const req = store.put(JSON.parse(JSON.stringify(dataObj)), 'currentWorkspace');
+          req.onsuccess = () => resolve();
+          req.onerror = () => reject(req.error);
+          tx.onabort = () => reject(tx.error || new Error('IndexedDB 事务中止'));
+        });
       } catch (err) {
         console.warn('IndexedDB 写入台账快照失败:', err);
       }
@@ -818,18 +824,18 @@
     }
 
     function saveWorkspaceData(skipGithubPush = false) {
-      // 1. 优先写入容量不受 5MB 限制的 IndexedDB（永久保存完整台账与全部人物预览图）
+      // 1. 优先完整写入容量不受 5MB 限制的 IndexedDB（保留全部台账与所有人物预览图）
       persistWorkspaceStateToIdb(state.data);
 
-      // 2. 同步写入 localStorage 作为快速首屏备份（若超过 5MB 则自动压缩缩略图防报错）
+      // 2. 同步写入 localStorage 作为快速首屏备份；若超过 5MB 配额则仅清理非关键长文本，尽量保留预览图
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
       } catch (err) {
         try {
           const slim = JSON.parse(JSON.stringify(state.data));
-          slim.batches.forEach(b => (b.videos || []).forEach(v => {
-            if (v.thumbUrl && v.thumbUrl.length > 6000) v.thumbUrl = '';
-          }));
+          slim.batches.forEach(b => {
+            if (b.notes && b.notes.length > 200) b.notes = b.notes.slice(0, 200);
+          });
           localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
         } catch (_) {}
       }
@@ -1054,7 +1060,7 @@
       const cfg = getGithubSyncConfig();
       const isOperator = Boolean(cfg && cfg.token);
 
-      // 1. 先检查大容量 IndexedDB 中是否已有本机上传保存的完整台账
+      // 1. 先完整等待大容量 IndexedDB 恢复带预览图的台账
       const idbData = await restoreWorkspaceStateFromIdb();
       const hasLocalCustomData = Boolean(
         (idbData && Array.isArray(idbData.batches) && idbData.batches.length > 0) ||
@@ -1109,7 +1115,7 @@
           batches: state.data.batches,
           agencies: state.data.agencies
         });
-        persistWorkspaceStateToIdb(state.data);
+        await persistWorkspaceStateToIdb(state.data);
         setMode(state.data.mode, true);
         render();
       } catch (_) {
@@ -2411,32 +2417,42 @@
     }
 
     /**
-     * 兼容不同字段命名的台账 JSON，确保产品名、地区、形式、分类与视频字段不丢失
+     * 100% 按照台账里的内容识别与还原（保留原批次名、原二剪归类、原产品/地区/形式与原预览图）
      */
-    function normalizeProductName(rawProduct, titleText = '') {
-      const knownProducts = ['Habi', 'Higo', 'Funup', 'Nivi', 'Layla'];
-      const candidate = String(rawProduct || '').trim();
-      if (candidate) {
-        const matched = knownProducts.find(p => p.toLowerCase() === candidate.toLowerCase());
-        return matched || candidate;
+    function normalizeProductName(rawProduct) {
+      const candidate = String(rawProduct ?? '').trim();
+      return candidate || '未标产品';
+    }
+
+    function normalizeRegionCode(rawRegion) {
+      const candidate = String(rawRegion ?? '').trim();
+      return candidate || '未标地区';
+    }
+
+    function normalizeFormatName(rawFormat) {
+      const candidate = String(rawFormat ?? '').trim();
+      return candidate || '未标形式';
+    }
+
+    function normalizeCategoryType(rawCat, titleText = '') {
+      const catStr = String(rawCat ?? '').trim().toLowerCase();
+      if (
+        catStr === 'reedit' ||
+        catStr === 're_edit' ||
+        catStr === 're-edit' ||
+        catStr.includes('二剪') ||
+        catStr.includes('二次剪辑') ||
+        catStr.includes('剪辑')
+      ) {
+        return 'reedit';
       }
-      const inTitle = knownProducts.find(p => new RegExp(`\\b${p}\\b`, 'i').test(titleText));
-      return inTitle || 'Habi';
-    }
-
-    function normalizeRegionCode(rawRegion, titleText = '') {
-      const candidate = String(rawRegion || '').trim().toUpperCase();
-      if (['AR', 'TR', 'ES'].includes(candidate)) return candidate;
-      const match = String(titleText || '').toUpperCase().match(/\b(AR|TR|ES)\b/);
-      return match ? match[1] : 'AR';
-    }
-
-    function normalizeFormatName(rawFormat, titleText = '') {
-      const candidate = String(rawFormat || '').trim();
-      if (candidate.includes('对口型') || /lip/i.test(candidate)) return '对口型';
-      if (candidate.includes('口播') || /oral|voice/i.test(candidate)) return '口播';
-      if (titleText.includes('对口型')) return '对口型';
-      return '口播';
+      if (catStr === 'kol' || catStr.includes('采买') || catStr.includes('达人')) {
+        return 'kol';
+      }
+      if (titleText.includes('二剪')) {
+        return 'reedit';
+      }
+      return 'kol';
     }
 
     function normalizeImportedWorkspaceData(rawContainer, fallbackData) {
@@ -2449,36 +2465,45 @@
         : (Array.isArray(source && source.items) ? source.items : []);
 
       const normalizedBatches = rawBatches.map((b, bIdx) => {
-        const title = String(b.title || b.name || b.batchTitle || `批次_${bIdx + 1}`).trim();
+        const rawTitle = b.title ?? b.name ?? b.batchTitle ?? b.batchName;
+        const title = (rawTitle !== undefined && rawTitle !== null && String(rawTitle).trim() !== '')
+          ? String(rawTitle).trim()
+          : '';
         const rawProd = b.product ?? b.productName ?? b.app ?? b.appName ?? b.product_name ?? '';
         const rawReg = b.region ?? b.area ?? b.country ?? b.regionCode ?? '';
         const rawFmt = b.format ?? b.videoType ?? b.type ?? '';
-        const rawCat = b.category ?? b.tab ?? b.group ?? '';
+        const rawCat = b.category ?? b.tab ?? b.group ?? b.batchType ?? '';
 
-        const category = (String(rawCat).toLowerCase() === 'reedit' || String(rawCat).includes('二剪'))
-          ? 'reedit'
-          : 'kol';
+        const category = normalizeCategoryType(rawCat, title);
 
         const videos = Array.isArray(b.videos)
-          ? b.videos.map((v, vIdx) => ({
-              id: v.id || `v-${b.id || bIdx}-${vIdx + 1}`,
-              name: v.name || v.fileName || `视频_${vIdx + 1}.mp4`,
-              duration: v.duration || '00:15',
-              hasRaw: Boolean(v.hasRaw ?? b.hasRaw),
-              reuseCount: Number(v.reuseCount) || 0,
-              thumbColor: v.thumbColor || pickThumbColor(vIdx),
-              thumbUrl: v.thumbUrl || v.cover || v.poster || '',
-              note: v.note || v.caption || ''
-            }))
+          ? b.videos.map((v, vIdx) => {
+              const vNameRaw = v.name ?? v.fileName ?? v.title;
+              const vName = (vNameRaw !== undefined && vNameRaw !== null && String(vNameRaw).trim() !== '')
+                ? String(vNameRaw).trim()
+                : `视频_${vIdx + 1}.mp4`;
+              const rawThumb = v.thumbUrl ?? v.cover ?? v.poster ?? v.thumbnail ?? v.thumb ?? '';
+              return {
+                ...v,
+                id: v.id || `v-${b.id || bIdx}-${vIdx + 1}`,
+                name: vName,
+                duration: v.duration || '00:15',
+                hasRaw: Boolean(v.hasRaw ?? b.hasRaw),
+                reuseCount: Number(v.reuseCount) || 0,
+                thumbColor: v.thumbColor || pickThumbColor(vIdx),
+                thumbUrl: typeof rawThumb === 'string' ? rawThumb : '',
+                note: v.note ?? v.caption ?? ''
+              };
+            })
           : [];
 
         return {
           ...b,
           id: b.id || `batch-${Date.now()}-${bIdx + 1}`,
           category,
-          product: normalizeProductName(rawProd, title),
-          region: normalizeRegionCode(rawReg, title),
-          format: normalizeFormatName(rawFmt, title),
+          product: normalizeProductName(rawProd),
+          region: normalizeRegionCode(rawReg),
+          format: normalizeFormatName(rawFmt),
           title,
           agency: b.agency || b.supplier || b.vendor || '',
           cost: Number(b.cost ?? b.price ?? 0) || 0,
@@ -2592,13 +2617,13 @@
 
     window.addEventListener('load', safeRenderIcons);
 
-    window.addEventListener('DOMContentLoaded', () => {
+    window.addEventListener('DOMContentLoaded', async () => {
       updateGithubSyncBadge();
       setMode(state.data.mode || 'edit', true);
       syncFilterUI();
       render();
       hydrateMediaFromIndexedDb();
-      loadRemotePublishedDataOnBoot();
+      await loadRemotePublishedDataOnBoot();
     });
   </script>
 </body>
