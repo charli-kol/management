@@ -297,10 +297,6 @@
             <input id="batchDate" type="date" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-indigo-500" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">累计复用次数</label>
-            <input id="batchReuseCount" type="number" min="0" value="0" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-indigo-500" />
-          </div>
-          <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">网盘整包直链（推荐）</label>
             <input id="batchDriveUrl" type="url" placeholder="https://drive.google.com/..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-indigo-500" />
           </div>
@@ -312,10 +308,19 @@
             <label class="text-xs font-bold text-slate-800">本批统一文案 / 提示词</label>
             <label class="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-700 cursor-pointer">
               <input id="batchHasRaw" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
-              <span>含干净原视频（可另行打包下载）</span>
+              <span>包含干净原视频</span>
             </label>
           </div>
-          <textarea id="batchCaption" rows="2" placeholder="本批统一口播脚本、字幕或对口型音乐说明..." class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm focus:outline-none focus:border-indigo-500"></textarea>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">原语言文案</label>
+              <textarea id="batchCaption" rows="4" placeholder="粘贴原语言口播脚本 / 字幕..." class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm focus:outline-none focus:border-indigo-500"></textarea>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">中文翻译</label>
+              <textarea id="batchCaptionZh" rows="4" placeholder="填写对应的中文翻译..." class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm focus:outline-none focus:border-indigo-500"></textarea>
+            </div>
+          </div>
           <input id="batchNotes" type="text" placeholder="内部备注（对外展示时自动隐藏）" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-indigo-500" />
         </div>
 
@@ -686,6 +691,7 @@
     };
 
     // 内存中的临时 Blob 播放 URL 与原始 File/Blob 映射（支持同会话视频播放 & 双轨打包下载）
+    const expandedBatchIds = new Set();
     const sessionMediaUrls = {};
     const sessionMediaBlobs = {};
 
@@ -838,7 +844,9 @@
           agency: b.agency ?? b.agencyName ?? '',
           cost: b.cost ?? b.costUsd ?? 0,
           date: b.date ?? b.producedDate ?? '',
-          caption: b.caption ?? b.batchCaption ?? '',
+          caption: b.caption ?? b.captionOriginal ?? b.batchCaption ?? '',
+          captionOriginal: b.captionOriginal ?? b.caption ?? b.batchCaption ?? '',
+          captionZh: b.captionZh ?? b.chineseTranslation ?? b.captionChinese ?? '',
           videos
         };
       });
@@ -1606,13 +1614,12 @@
       const batches = getFilteredBatches();
 
       const totalVideos = batches.reduce((acc, b) => acc + (b.videos ? b.videos.length : 0), 0);
-      const totalReuse = batches.reduce((acc, b) => acc + (Number(b.reuseCount) || 0), 0);
       const totalCost = batches.reduce((acc, b) => acc + (Number(b.cost) || 0), 0);
       const summaryEl = document.getElementById('summaryText');
       if (summaryEl) {
         summaryEl.textContent = isPublic
-          ? `${batches.length} 个批次 · 共 ${totalVideos} 条视频 · 复用 ${totalReuse} 次`
-          : `${batches.length} 个批次 · 共 ${totalVideos} 条视频 · 复用 ${totalReuse} 次 · 采买 $${totalCost.toLocaleString()}`;
+          ? `${batches.length} 个批次 · 共 ${totalVideos} 条视频`
+          : `${batches.length} 个批次 · 共 ${totalVideos} 条视频 · 采买 $${totalCost.toLocaleString()}`;
       }
 
       if (batches.length === 0) {
@@ -1630,10 +1637,10 @@
 
       container.innerHTML = batches.map(batch => {
         const videos = batch.videos || [];
-        const previewVideos = videos.slice(0, 10);
-        const remainCount = Math.max(0, videos.length - previewVideos.length);
+        const isExpanded = expandedBatchIds.has(batch.id);
+        const previewVideos = isExpanded ? videos : videos.slice(0, 10);
+        const remainCount = Math.max(0, videos.length - 10);
         const hasDrive = Boolean(batch.driveUrl && batch.driveUrl.trim());
-        const hasRawVideos = Boolean(batch.hasRaw) || videos.some(v => v.hasRaw || Boolean(sessionMediaBlobs[`${v.id}::raw`]));
 
         return `
           <article class="bg-white rounded-2xl border border-slate-200/90 shadow-2xs hover:shadow-md hover:border-slate-300/90 transition overflow-hidden">
@@ -1673,25 +1680,6 @@
                   </div>
                 ` : ''}
 
-                <!-- 复用计数 -->
-                <div class="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 gap-1.5">
-                  <span class="text-xs text-slate-500">复用 <strong class="text-slate-900">${Number(batch.reuseCount) || 0}</strong></span>
-                  ${!isPublic ? `
-                    <button onclick="changeBatchReuse('${batch.id}', 1)" class="w-5 h-5 rounded-md bg-white border border-slate-200 text-slate-700 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 flex items-center justify-center text-xs font-bold transition cursor-pointer">+</button>
-                    <button onclick="changeBatchReuse('${batch.id}', -1)" class="w-5 h-5 rounded-md bg-white border border-slate-200 text-slate-600 hover:bg-slate-200 flex items-center justify-center text-xs font-bold transition cursor-pointer">-</button>
-                  ` : ''}
-                </div>
-
-                <button onclick="downloadBatchZip('${batch.id}', 'main')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition cursor-pointer">
-                  <i data-lucide="download" class="w-3.5 h-3.5"></i> 下载成片 ZIP
-                </button>
-
-                ${hasRawVideos ? `
-                  <button onclick="downloadBatchZip('${batch.id}', 'raw')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold hover:bg-emerald-100 transition cursor-pointer">
-                    <i data-lucide="film" class="w-3.5 h-3.5"></i> 下载原视频 ZIP
-                  </button>
-                ` : ''}
-
                 <button onclick="openBatchDetail('${batch.id}')" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition cursor-pointer">
                   <span>逐条查看</span>
                   <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
@@ -1709,14 +1697,10 @@
             </div>
 
             <!-- 本批统一文案条 -->
-            ${batch.caption ? `
-              <div class="px-5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex items-center justify-between gap-3">
-                <p class="text-xs text-slate-700 leading-relaxed line-clamp-2">
-                  <span class="font-semibold text-slate-900 mr-1.5">统一文案：</span>${escapeHtml(batch.caption)}
-                </p>
-                <button onclick="copyText(${JSON.stringify(batch.caption)}, '已复制本批统一文案')" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-600 hover:text-indigo-600 hover:border-indigo-200 transition cursor-pointer">
-                  <i data-lucide="copy" class="w-3 h-3"></i> 复制文案
-                </button>
+            ${(batch.captionOriginal || batch.caption || batch.captionZh) ? `
+              <div class="px-5 py-3 bg-slate-50/70 border-b border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-3">
+                ${(batch.captionOriginal || batch.caption) ? `<div class="min-w-0"><div class="flex items-center justify-between gap-2 mb-1"><span class="text-[11px] font-bold text-slate-500">原语言文案</span><button onclick="copyText(${JSON.stringify(batch.captionOriginal || batch.caption)}, '已复制原语言文案')" class="text-[11px] text-indigo-600 font-semibold">复制</button></div><p class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">${escapeHtml(batch.captionOriginal || batch.caption)}</p></div>` : ''}
+                ${batch.captionZh ? `<div class="min-w-0"><div class="flex items-center justify-between gap-2 mb-1"><span class="text-[11px] font-bold text-slate-500">中文翻译</span><button onclick="copyText(${JSON.stringify(batch.captionZh)}, '已复制中文翻译')" class="text-[11px] text-indigo-600 font-semibold">复制</button></div><p class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">${escapeHtml(batch.captionZh)}</p></div>` : ''}
               </div>
             ` : ''}
 
@@ -1749,8 +1733,8 @@
 
               ${remainCount > 0 ? `
                 <div class="mt-3 text-right">
-                  <button onclick="openBatchDetail('${batch.id}')" class="text-xs font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer">
-                    查看剩余 ${remainCount} 条视频 →
+                  <button onclick="toggleBatchExpanded('${batch.id}')" class="text-xs font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer">
+                    ${isExpanded ? '收起视频 ↑' : `展开查看剩余 ${remainCount} 条视频 ↓`}
                   </button>
                 </div>
               ` : ''}
@@ -1764,6 +1748,13 @@
           </article>
         `;
       }).join('');
+    }
+
+    function toggleBatchExpanded(batchId) {
+      if (expandedBatchIds.has(batchId)) expandedBatchIds.delete(batchId);
+      else expandedBatchIds.add(batchId);
+      renderBatchesView();
+      safeRenderIcons();
     }
 
     function renderAgenciesView() {
@@ -1872,10 +1863,10 @@
         document.getElementById('batchAgency').value = batch.agency || '';
         document.getElementById('batchCost').value = batch.cost || '';
         document.getElementById('batchDate').value = batch.date || '';
-        document.getElementById('batchReuseCount').value = batch.reuseCount || 0;
         document.getElementById('batchDriveUrl').value = batch.driveUrl || '';
         document.getElementById('batchHasRaw').checked = Boolean(batch.hasRaw);
-        document.getElementById('batchCaption').value = batch.caption || '';
+        document.getElementById('batchCaption').value = batch.captionOriginal || batch.caption || '';
+        document.getElementById('batchCaptionZh').value = batch.captionZh || '';
         document.getElementById('batchNotes').value = batch.notes || '';
         state.draftVideos = JSON.parse(JSON.stringify(batch.videos || []));
       } else {
@@ -1884,6 +1875,7 @@
         document.getElementById('batchCategory').value = defaultCategory === 'reedit' ? 'reedit' : 'kol';
         document.getElementById('batchDate').value = new Date().toISOString().slice(0, 10);
         document.getElementById('batchHasRaw').checked = true;
+        document.getElementById('batchCaptionZh').value = '';
         state.draftVideos = [];
       }
 
@@ -2056,10 +2048,10 @@
       const agency = document.getElementById('batchAgency').value.trim();
       const cost = Number(document.getElementById('batchCost').value) || 0;
       const date = document.getElementById('batchDate').value;
-      const reuseCount = Number(document.getElementById('batchReuseCount').value) || 0;
       const driveUrl = document.getElementById('batchDriveUrl').value.trim();
       const hasRaw = document.getElementById('batchHasRaw').checked;
       const caption = document.getElementById('batchCaption').value.trim();
+      const captionZh = document.getElementById('batchCaptionZh').value.trim();
       const notes = document.getElementById('batchNotes').value.trim();
 
       const videos = state.draftVideos.length > 0 ? state.draftVideos : [{
@@ -2084,10 +2076,11 @@
         agency,
         cost,
         date,
-        reuseCount,
         hasRaw,
         driveUrl,
         caption,
+        captionOriginal: caption,
+        captionZh,
         notes,
         videos
       };
@@ -2143,7 +2136,6 @@
       const media = activeVideo ? getPlayableMediaUrls(activeVideo.id) : { mainUrl: '', rawUrl: '' };
       const playingUrl = sourceMode === 'raw' ? media.rawUrl : media.mainUrl;
       const hasDrive = Boolean(batch.driveUrl && batch.driveUrl.trim());
-      const hasRawVideos = Boolean(batch.hasRaw) || videos.some(v => v.hasRaw || Boolean(sessionMediaBlobs[`${v.id}::raw`]));
 
       const detailHtml = `
         <div class="px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-white">
@@ -2166,14 +2158,6 @@
               <a href="${escapeHtml(batch.driveUrl)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 transition">
                 <i data-lucide="external-link" class="w-3.5 h-3.5"></i> 打开网盘整包
               </a>
-            ` : ''}
-            <button onclick="downloadBatchZip('${batch.id}', 'main')" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition cursor-pointer">
-              <i data-lucide="download" class="w-3.5 h-3.5"></i> 下载成片 ZIP
-            </button>
-            ${hasRawVideos ? `
-              <button onclick="downloadBatchZip('${batch.id}', 'raw')" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold hover:bg-emerald-100 transition cursor-pointer">
-                <i data-lucide="film" class="w-3.5 h-3.5"></i> 下载原视频 ZIP
-              </button>
             ` : ''}
             <button onclick="closeBatchDetail()" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer">
               <i data-lucide="x" class="w-5 h-5"></i>
@@ -2221,13 +2205,10 @@
               </div>
             </div>
 
-            ${batch.caption ? `
-              <div class="mt-4 p-3 rounded-xl bg-slate-900 border border-slate-800">
-                <div class="flex items-center justify-between mb-1">
-                  <span class="text-[11px] font-semibold text-slate-400">统一文案</span>
-                  <button onclick="copyText(${JSON.stringify(batch.caption)}, '已复制统一文案')" class="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 cursor-pointer">复制</button>
-                </div>
-                <p class="text-xs text-slate-200 leading-relaxed">${escapeHtml(batch.caption)}</p>
+            ${(batch.captionOriginal || batch.caption || batch.captionZh) ? `
+              <div class="mt-4 p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
+                ${(batch.captionOriginal || batch.caption) ? `<div><div class="flex items-center justify-between mb-1"><span class="text-[11px] font-semibold text-slate-400">原语言文案</span><button onclick="copyText(${JSON.stringify(batch.captionOriginal || batch.caption)}, '已复制原语言文案')" class="text-[11px] font-semibold text-indigo-400">复制</button></div><p class="text-xs text-slate-200 leading-relaxed whitespace-pre-wrap">${escapeHtml(batch.captionOriginal || batch.caption)}</p></div>` : ''}
+                ${batch.captionZh ? `<div><div class="flex items-center justify-between mb-1"><span class="text-[11px] font-semibold text-slate-400">中文翻译</span><button onclick="copyText(${JSON.stringify(batch.captionZh)}, '已复制中文翻译')" class="text-[11px] font-semibold text-indigo-400">复制</button></div><p class="text-xs text-slate-200 leading-relaxed whitespace-pre-wrap">${escapeHtml(batch.captionZh)}</p></div>` : ''}
               </div>
             ` : ''}
           </div>
@@ -2236,7 +2217,7 @@
           <div class="lg:col-span-7 p-5 bg-white space-y-3">
             <div class="flex items-center justify-between">
               <span class="text-xs font-bold text-slate-800">上传视频明细（${videos.length} 条）</span>
-              <span class="text-[11px] text-slate-400">原视频与成片分开打包导出</span>
+              <span class="text-[11px] text-slate-400">点击视频可查看封面与详情</span>
             </div>
 
             <div class="space-y-2 max-h-[500px] overflow-y-auto pr-1">
@@ -2262,12 +2243,6 @@
                         </div>
                       </div>
 
-                      <div class="flex items-center gap-1.5 shrink-0">
-                        <span class="text-xs text-slate-500">复用 <strong class="text-slate-900">${Number(v.reuseCount) || 0}</strong></span>
-                        ${!isPublic ? `
-                          <button onclick="changeSingleVideoReuse('${batch.id}', '${v.id}', 1)" class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-indigo-600 hover:text-white text-slate-700 text-xs font-bold transition cursor-pointer">+</button>
-                        ` : ''}
-                      </div>
                     </div>
                   </div>
                 `;
