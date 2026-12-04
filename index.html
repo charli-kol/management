@@ -12,6 +12,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <!-- JSZip 用于前端一键解析上传的 ZIP 视频包，以及一键打包下载批次视频与文案 -->
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <!-- Supabase JS SDK v2 -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
   <style>
@@ -101,7 +103,7 @@
       </nav>
     </div>
 
-    <!-- 侧边栏底部：视图模式切换 & 云端状态 -->
+    <!-- 侧边栏底部：视图模式切换 & Supabase 云端状态 -->
     <div class="hidden lg:flex flex-col gap-2.5 p-4 border-t border-slate-100">
       <div class="grid grid-cols-2 bg-slate-100 p-1 rounded-xl border border-slate-200/70">
         <button id="btnModeEdit" onclick="setMode('edit')" class="px-2 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-2xs transition cursor-pointer">
@@ -112,12 +114,12 @@
         </button>
       </div>
       <div class="flex items-center justify-between gap-2 px-1">
-        <button onclick="openGithubSyncModal()" class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 hover:text-indigo-600 transition cursor-pointer" title="配置 GitHub 仓库直连同步，同事打开网页直接看">
-          <span id="githubSyncDot" class="w-1.5 h-1.5 rounded-full bg-slate-300"></span>
-          <span id="githubSyncText">配置云端同步</span>
+        <button onclick="openSupabaseModal()" class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 hover:text-emerald-600 transition cursor-pointer" title="配置 Supabase 数据库与云端视频存储">
+          <span id="supabaseSyncDot" class="w-1.5 h-1.5 rounded-full bg-slate-300"></span>
+          <span id="supabaseSyncText">连接 Supabase</span>
         </button>
-        <button onclick="pushWorkspaceToGithub()" class="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer" title="立即发布最新台账到网站">
-          立即发布
+        <button onclick="syncNowToSupabase(false)" class="text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 cursor-pointer" title="立即同步最新台账到 Supabase">
+          立即同步
         </button>
       </div>
     </div>
@@ -126,7 +128,7 @@
   <!-- 右侧主工作区 -->
   <div class="flex-1 min-w-0 flex flex-col">
 
-    <!-- 顶部结构化筛选与操作栏（双层对齐，无折行错位） -->
+    <!-- 顶部结构化筛选与操作栏 -->
     <div id="filterBar" class="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200/80 px-4 sm:px-6 py-3">
       <div class="max-w-7xl mx-auto space-y-2.5">
         <!-- 第一行：当前视图标题 + 核心数据统计 + 台账操作 -->
@@ -137,9 +139,10 @@
             <span id="summaryText" class="text-xs text-slate-500 font-medium">0 个批次 · 共 0 条视频</span>
           </div>
 
-          <div id="editUtilityButtons" class="flex items-center gap-1.5">
-            <button onclick="pushWorkspaceToGithub()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition cursor-pointer" title="把当前上传的预览图与网盘链接发布到网页，同事打开直接看">
-              <i data-lucide="cloud-upload" class="w-3.5 h-3.5"></i> 发布同步到网页
+          <div id="editUtilityButtons" class="flex flex-wrap items-center gap-1.5">
+            <button onclick="openSupabaseModal()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition cursor-pointer" title="配置或查看 Supabase 数据库与存储状态">
+              <i data-lucide="database" class="w-3.5 h-3.5"></i>
+              <span id="topSupabaseBtnLabel">Supabase 云存储</span>
             </button>
             <button onclick="triggerImportLedger()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition cursor-pointer">
               <i data-lucide="folder-input" class="w-3.5 h-3.5"></i> 导入台账
@@ -207,7 +210,7 @@
     </main>
   </div>
 
-  <!-- 弹窗 1：上传 / 编辑批次（支持一键拖入 ZIP 压缩包自动拆解预览） -->
+  <!-- 弹窗 1：上传 / 编辑批次（支持一键拖入 ZIP 压缩包自动拆解 + 自动上传 Supabase Storage） -->
   <div id="batchModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
     <div class="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden my-auto">
       <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
@@ -235,7 +238,7 @@
             </div>
             <div class="text-center sm:text-left">
               <p class="text-sm font-semibold text-slate-800">选择或拖入整包 `.zip` 压缩包 / 多条视频</p>
-              <p id="zipParseStatus" class="text-xs text-slate-500 mt-0.5">自动拆分并智能提取人物出镜画面作为封面预览</p>
+              <p id="zipParseStatus" class="text-xs text-slate-500 mt-0.5">自动拆分并智能提取人物封面；若已连 Supabase 将同步上传云端视频</p>
             </div>
           </div>
           <div id="zipProgressWrap" class="hidden mt-3 max-w-md mx-auto">
@@ -292,13 +295,13 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">交付日期</label>
             <input id="batchDate" type="date" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-indigo-500" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">网盘整包直链（推荐）</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">网盘整包直链（选填备份）</label>
             <input id="batchDriveUrl" type="url" placeholder="https://drive.google.com/..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-indigo-500" />
           </div>
         </div>
@@ -338,7 +341,7 @@
 
         <div class="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-100">
           <button type="button" onclick="closeBatchModal()" class="px-4 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50 transition cursor-pointer">取消</button>
-          <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 shadow-xs transition cursor-pointer">保存批次</button>
+          <button type="submit" id="btnSubmitBatch" class="px-5 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 shadow-xs transition cursor-pointer">保存批次</button>
         </div>
       </form>
     </div>
@@ -412,51 +415,70 @@
     </div>
   </div>
 
-  <!-- 弹窗 4：GitHub 仓库直连同步配置（让同事打开网页直接看全部预览图与网盘直链） -->
-  <div id="githubSyncModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+  <!-- 弹窗 4：Supabase 数据库与对象存储连接配置 -->
+  <div id="supabaseModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden my-auto">
       <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
         <div class="flex items-center gap-2">
-          <i data-lucide="github" class="w-4 h-4 text-slate-800"></i>
-          <h3 class="text-base font-bold text-slate-900">GitHub 网页直连同步</h3>
+          <div class="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <i data-lucide="database" class="w-4 h-4"></i>
+          </div>
+          <h3 class="text-base font-bold text-slate-900">Supabase 云端数据库 &amp; 视频存储配置</h3>
         </div>
-        <button onclick="closeGithubSyncModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer">
+        <button onclick="closeSupabaseModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
-      <form onsubmit="handleSaveGithubSyncConfig(event)" class="p-6 space-y-3.5">
-        <div class="bg-indigo-50/70 border border-indigo-100 rounded-xl p-3 text-xs text-indigo-900 leading-relaxed">
-          配置一次后，上传或修改内容只会保存在当前浏览器。只有你手动点击<b>「发布同步到网页」</b>时，才会将<b>预览图、文案与网盘链接</b>写入 GitHub 仓库 <code class="px-1 py-0.5 bg-white rounded font-mono">data.json</code> 中；<b>同事直接打开你的 GitHub 网址就能看到完整内容，无需再导来导去</b>（Token 仅存你本机浏览器）。
+      <form onsubmit="handleSaveSupabaseConfig(event)" class="p-6 space-y-3.5">
+        <div class="bg-emerald-50/80 border border-emerald-100 rounded-xl p-3 text-xs text-emerald-950 leading-relaxed space-y-1">
+          <p>接入 Supabase 后，所有台账数据与上传的 <b>MP4 视频 / 封面图</b> 都会永久存储在云端：</p>
+          <p class="text-[11px] text-emerald-800">• 刷新网页、换电脑登录或分享网址给同事，均可直接看图、在线播放、打包下载真实视频。</p>
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">GitHub 用户名 *</label>
-            <input id="ghOwner" type="text" required placeholder="your-username" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-indigo-500" />
-          </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">仓库名称 (Repo) *</label>
-            <input id="ghRepo" type="text" required placeholder="kol-assets" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-indigo-500" />
-          </div>
-        </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">分支名称 (Branch)</label>
-            <input id="ghBranch" type="text" value="main" placeholder="main" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-indigo-500" />
-          </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">数据文件路径</label>
-            <input id="ghFilePath" type="text" value="data.json" placeholder="data.json" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-indigo-500" />
-          </div>
-        </div>
+
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">GitHub Personal Access Token *</label>
-          <input id="ghToken" type="password" required placeholder="ghp_xxxxxxxxxxxxxxxxxxxx" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-indigo-500" />
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Project URL (Supabase 项目地址) *</label>
+          <input id="sbUrl" type="url" required placeholder="https://xxxxxxxxxxxx.supabase.co" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-emerald-500" />
         </div>
-        <div class="pt-2 flex items-center justify-between gap-2 border-t border-slate-100">
-          <button type="button" onclick="clearGithubSyncConfig()" class="px-3 py-2 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 transition cursor-pointer">清除本机配置</button>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Anon / Publishable Public Key *</label>
+          <input id="sbAnonKey" type="password" required placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-emerald-500" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">数据表名 (Table)</label>
+            <input id="sbTableName" type="text" value="kol_workspace" placeholder="kol_workspace" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">存储桶名 (Storage Bucket)</label>
+            <input id="sbBucketName" type="text" value="kol-videos" placeholder="kol-videos" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-emerald-500" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">工作区记录 ID</label>
+            <input id="sbWorkspaceRowId" type="text" value="main_workspace" placeholder="main_workspace" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div class="flex items-end pb-1">
+            <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+              <input id="sbAutoSync" type="checkbox" checked class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
+              <span>保存时自动同步到云端</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="sbTestResult" class="hidden rounded-xl p-2.5 text-xs font-medium"></div>
+
+        <div class="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100">
           <div class="flex items-center gap-2">
-            <button type="button" onclick="closeGithubSyncModal()" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 transition cursor-pointer">取消</button>
-            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-xs transition cursor-pointer">保存配置</button>
+            <button type="button" onclick="clearSupabaseConfig()" class="px-2.5 py-2 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 transition cursor-pointer">断开连接</button>
+            <button type="button" onclick="migrateLocalVideosToSupabase()" class="px-2.5 py-2 rounded-xl bg-slate-100 text-xs font-semibold text-slate-700 hover:bg-slate-200 transition cursor-pointer" title="把当前浏览器里的台账和本地缓存视频全部上传到 Supabase">迁移本地数据上云</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="closeSupabaseModal()" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 transition cursor-pointer">取消</button>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 shadow-xs transition cursor-pointer">连接并拉取/同步</button>
           </div>
         </div>
       </form>
@@ -471,7 +493,7 @@
 
   <script>
     /**
-     * 安全图标渲染封装：防止外部 Lucide CDN 加载延迟或被拦截时中断脚本执行
+     * 安全图标渲染封装
      */
     function safeRenderIcons() {
       if (window.lucide && typeof window.lucide.createIcons === 'function') {
@@ -485,14 +507,24 @@
 
     /**
      * =========================================================================
-     * 1. 核心数据结构与本地持久化（保持现有 STORAGE_KEY 与 IndexedDB 不变）
+     * 1. 核心配置与存储常量（支持预设硬编码 + 浏览器配置弹窗双模式）
      * =========================================================================
      */
     const STORAGE_KEY = 'kol_creative_batch_workspace_v2';
-    const GITHUB_SYNC_KEY = 'kol_github_sync_config_v1';
+    const SUPABASE_CFG_KEY = 'kol_supabase_config_v1';
     const IDB_NAME = 'kol_creative_media_db_v1';
     const IDB_STORE = 'mediaBlobs';
     const IDB_STATE_STORE = 'workspaceState';
+
+    // 如果你希望部署给同事时“免配置开箱即用”，可直接把下面两项填成你的 Supabase 项目地址和 Anon Public Key：
+    const EMBEDDED_SUPABASE_CONFIG = {
+      url: '',          // 例如: 'https://xxxxxxxxxxxx.supabase.co'
+      anonKey: '',      // 例如: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+      tableName: 'kol_workspace',
+      bucketName: 'kol-videos',
+      rowId: 'main_workspace',
+      autoSync: true
+    };
 
     const DEFAULT_DATA = {
       mode: 'edit',
@@ -511,130 +543,13 @@
           hasRaw: true,
           driveUrl: 'https://drive.google.com/drive/folders/example-habi-ar-01',
           caption: '每天下班后打开 Habi 语音房，总能遇到懂你的阿语朋友，轻松聊天不孤单！下载 Habi 领新人礼包。',
+          captionOriginal: '每天下班后打开 Habi 语音房，总能遇到懂你的阿语朋友，轻松聊天不孤单！下载 Habi 领新人礼包。',
+          captionZh: '',
           notes: '开场 3 秒统一用卧室自然光自拍角度，点击率表现最好。',
           videos: [
             { id: 'v-101-1', name: '01_Nour_卧室口播.mp4', duration: '00:18', hasRaw: true, reuseCount: 2, thumbColor: '#e0e7ff', thumbUrl: '' },
             { id: 'v-101-2', name: '02_Layla_咖啡馆口播.mp4', duration: '00:21', hasRaw: true, reuseCount: 1, thumbColor: '#dbeafe', thumbUrl: '' },
-            { id: 'v-101-3', name: '03_Sara_居家沙发口播.mp4', duration: '00:16', hasRaw: true, reuseCount: 1, thumbColor: '#ede9fe', thumbUrl: '' },
-            { id: 'v-101-4', name: '04_Mona_夜景阳台口播.mp4', duration: '00:20', hasRaw: true, reuseCount: 0, thumbColor: '#fce7f3', thumbUrl: '' },
-            { id: 'v-101-5', name: '05_Huda_车内自拍口播.mp4', duration: '00:19', hasRaw: true, reuseCount: 0, thumbColor: '#e0f2fe', thumbUrl: '' },
-            { id: 'v-101-6', name: '06_Zainab_书桌前口播.mp4', duration: '00:17', hasRaw: true, reuseCount: 0, thumbColor: '#fef3c7', thumbUrl: '' },
-            { id: 'v-101-7', name: '07_Amina_客厅口播.mp4', duration: '00:22', hasRaw: true, reuseCount: 0, thumbColor: '#dcfce7', thumbUrl: '' },
-            { id: 'v-101-8', name: '08_Salma_化妆镜前口播.mp4', duration: '00:15', hasRaw: true, reuseCount: 0, thumbColor: '#f3e8ff', thumbUrl: '' },
-            { id: 'v-101-9', name: '09_Dina_户外花园口播.mp4', duration: '00:18', hasRaw: true, reuseCount: 0, thumbColor: '#ffedd5', thumbUrl: '' },
-            { id: 'v-101-10', name: '10_Yara_睡前床头口播.mp4', duration: '00:20', hasRaw: true, reuseCount: 0, thumbColor: '#e0e7ff', thumbUrl: '' }
-          ]
-        },
-        {
-          id: 'batch-102',
-          category: 'kol',
-          product: 'Higo',
-          region: 'TR',
-          format: '对口型',
-          title: 'TR-Higo-热歌对口型整包 (10条)',
-          agency: 'Bosphorus Talent TR',
-          cost: 800,
-          date: '2025-05-11',
-          reuseCount: 3,
-          hasRaw: true,
-          driveUrl: 'https://drive.google.com/drive/folders/example-higo-tr-01',
-          caption: '土耳其热歌节奏卡点 + 弹窗匹配动效：10 秒匹配同城新朋友，今晚一起连麦！',
-          notes: '统一使用 BGM_TR_Trend_04，原视频为无字幕高清纯享版。',
-          videos: [
-            { id: 'v-102-1', name: '01_Elif_热歌对口型.mp4', duration: '00:14', hasRaw: true, reuseCount: 2, thumbColor: '#ffe4e6', thumbUrl: '' },
-            { id: 'v-102-2', name: '02_Zeynep_变装对口型.mp4', duration: '00:15', hasRaw: true, reuseCount: 1, thumbColor: '#fce7f3', thumbUrl: '' },
-            { id: 'v-102-3', name: '03_Melis_双人同框对口型.mp4', duration: '00:13', hasRaw: true, reuseCount: 0, thumbColor: '#fae8ff', thumbUrl: '' },
-            { id: 'v-102-4', name: '04_Defne_霓虹灯对口型.mp4', duration: '00:14', hasRaw: true, reuseCount: 0, thumbColor: '#e0e7ff', thumbUrl: '' },
-            { id: 'v-102-5', name: '05_Asli_街拍对口型.mp4', duration: '00:15', hasRaw: true, reuseCount: 0, thumbColor: '#dbeafe', thumbUrl: '' },
-            { id: 'v-102-6', name: '06_Selin_居家对口型.mp4', duration: '00:14', hasRaw: true, reuseCount: 0, thumbColor: '#fef3c7', thumbUrl: '' },
-            { id: 'v-102-7', name: '07_Ece_咖啡厅对口型.mp4', duration: '00:13', hasRaw: true, reuseCount: 0, thumbColor: '#dcfce7', thumbUrl: '' },
-            { id: 'v-102-8', name: '08_Ceren_车内对口型.mp4', duration: '00:15', hasRaw: true, reuseCount: 0, thumbColor: '#ffedd5', thumbUrl: '' },
-            { id: 'v-102-9', name: '09_Buse_阳台晚风对口型.mp4', duration: '00:14', hasRaw: true, reuseCount: 0, thumbColor: '#f3e8ff', thumbUrl: '' },
-            { id: 'v-102-10', name: '10_Irem_近景表情对口型.mp4', duration: '00:14', hasRaw: true, reuseCount: 0, thumbColor: '#e0f2fe', thumbUrl: '' }
-          ]
-        },
-        {
-          id: 'batch-103',
-          category: 'kol',
-          product: 'Funup',
-          region: 'AR',
-          format: '口播',
-          title: 'AR-Funup-派对开黑口播包 (10条)',
-          agency: 'Cairo Media Hub',
-          cost: 850,
-          date: '2025-05-14',
-          reuseCount: 1,
-          hasRaw: true,
-          driveUrl: 'https://drive.google.com/drive/folders/example-funup-ar-01',
-          caption: '周末无聊？来 Funup 边玩小游戏边语音互动，几分钟就能认识超有趣的新伙伴！',
-          notes: '本批统一采用“痛点提问 + 演示界面”二段式结构。',
-          videos: [
-            { id: 'v-103-1', name: '01_Kareem_客厅游戏口播.mp4', duration: '00:20', hasRaw: true, reuseCount: 1, thumbColor: '#fef3c7', thumbUrl: '' },
-            { id: 'v-103-2', name: '02_Omar_电竞椅口播.mp4', duration: '00:22', hasRaw: true, reuseCount: 0, thumbColor: '#ffedd5', thumbUrl: '' },
-            { id: 'v-103-3', name: '03_Tarek_卧室推荐口播.mp4', duration: '00:19', hasRaw: true, reuseCount: 0, thumbColor: '#dcfce7', thumbUrl: '' },
-            { id: 'v-103-4', name: '04_Rami_夜宵摊口播.mp4', duration: '00:21', hasRaw: true, reuseCount: 0, thumbColor: '#e0f2fe', thumbUrl: '' },
-            { id: 'v-103-5', name: '05_Sami_自拍步行口播.mp4', duration: '00:18', hasRaw: true, reuseCount: 0, thumbColor: '#e0e7ff', thumbUrl: '' },
-            { id: 'v-103-6', name: '06_Nadia_沙发互动口播.mp4', duration: '00:20', hasRaw: true, reuseCount: 0, thumbColor: '#fce7f3', thumbUrl: '' },
-            { id: 'v-103-7', name: '07_Lina_书房口播.mp4', duration: '00:19', hasRaw: true, reuseCount: 0, thumbColor: '#f3e8ff', thumbUrl: '' },
-            { id: 'v-103-8', name: '08_Maya_露台口播.mp4', duration: '00:21', hasRaw: true, reuseCount: 0, thumbColor: '#dbeafe', thumbUrl: '' },
-            { id: 'v-103-9', name: '09_Rana_厨房闲聊口播.mp4', duration: '00:18', hasRaw: true, reuseCount: 0, thumbColor: '#fef9c3', thumbUrl: '' },
-            { id: 'v-103-10', name: '10_Farah_睡前推荐口播.mp4', duration: '00:20', hasRaw: true, reuseCount: 0, thumbColor: '#ffe4e6', thumbUrl: '' }
-          ]
-        },
-        {
-          id: 'batch-104',
-          category: 'reedit',
-          product: 'Habi',
-          region: 'AR',
-          format: '口播',
-          title: 'AR-Habi-高CTR前3秒混剪二剪包 (10条)',
-          agency: '内部二剪组',
-          cost: 0,
-          date: '2025-05-16',
-          reuseCount: 5,
-          hasRaw: true,
-          driveUrl: 'https://drive.google.com/drive/folders/example-habi-reedit-01',
-          caption: '基于 AR-Habi-口播第一批 原视频二剪：替换高对比阿语花字 + 语音房实时连麦录屏画中画。',
-          notes: '首日 CTR 提升 38%，可继续复用给 TR / ES 翻译版。',
-          videos: [
-            { id: 'v-104-1', name: 'RE01_Nour_花字强钩子版.mp4', duration: '00:15', hasRaw: true, reuseCount: 2, thumbColor: '#e0e7ff', thumbUrl: '' },
-            { id: 'v-104-2', name: 'RE02_Layla_快节奏卡点版.mp4', duration: '00:16', hasRaw: true, reuseCount: 2, thumbColor: '#dbeafe', thumbUrl: '' },
-            { id: 'v-104-3', name: 'RE03_Sara_分屏对比版.mp4', duration: '00:14', hasRaw: true, reuseCount: 1, thumbColor: '#ede9fe', thumbUrl: '' },
-            { id: 'v-104-4', name: 'RE04_Mona_倒计时贴纸版.mp4', duration: '00:15', hasRaw: true, reuseCount: 0, thumbColor: '#fce7f3', thumbUrl: '' },
-            { id: 'v-104-5', name: 'RE05_Huda_录屏画中画版.mp4', duration: '00:17', hasRaw: true, reuseCount: 0, thumbColor: '#e0f2fe', thumbUrl: '' },
-            { id: 'v-104-6', name: 'RE06_Zainab_情绪放大特写版.mp4', duration: '00:15', hasRaw: true, reuseCount: 0, thumbColor: '#fef3c7', thumbUrl: '' },
-            { id: 'v-104-7', name: 'RE07_Amina_双语字幕版.mp4', duration: '00:16', hasRaw: true, reuseCount: 0, thumbColor: '#dcfce7', thumbUrl: '' },
-            { id: 'v-104-8', name: 'RE08_Salma_热门BGM混剪版.mp4', duration: '00:14', hasRaw: true, reuseCount: 0, thumbColor: '#f3e8ff', thumbUrl: '' },
-            { id: 'v-104-9', name: 'RE09_Dina_评论区置顶钩子版.mp4', duration: '00:15', hasRaw: true, reuseCount: 0, thumbColor: '#ffedd5', thumbUrl: '' },
-            { id: 'v-104-10', name: 'RE10_Yara_精简12秒冲量版.mp4', duration: '00:12', hasRaw: true, reuseCount: 0, thumbColor: '#e0e7ff', thumbUrl: '' }
-          ]
-        },
-        {
-          id: 'batch-105',
-          category: 'reedit',
-          product: 'Nivi',
-          region: 'ES',
-          format: '对口型',
-          title: 'ES-Nivi-西语爆款对口型二剪包 (10条)',
-          agency: '内部二剪组',
-          cost: 0,
-          date: '2025-05-18',
-          reuseCount: 2,
-          hasRaw: true,
-          driveUrl: 'https://drive.google.com/drive/folders/example-nivi-es-reedit-01',
-          caption: '西语热歌对口型原视频二剪：叠加拉美与西班牙本土动态贴纸与匹配弹窗音效。',
-          notes: '已跑通墨西哥与西班牙投放，可直接复制文案套用到 Layla 西语测试。',
-          videos: [
-            { id: 'v-105-1', name: 'RE01_ES_贴纸弹窗版.mp4', duration: '00:13', hasRaw: true, reuseCount: 1, thumbColor: '#ffe4e6', thumbUrl: '' },
-            { id: 'v-105-2', name: 'RE02_ES_闪白转场版.mp4', duration: '00:14', hasRaw: true, reuseCount: 1, thumbColor: '#fce7f3', thumbUrl: '' },
-            { id: 'v-105-3', name: 'RE03_ES_夜景滤镜版.mp4', duration: '00:13', hasRaw: true, reuseCount: 0, thumbColor: '#fae8ff', thumbUrl: '' },
-            { id: 'v-105-4', name: 'RE04_ES_多格同框版.mp4', duration: '00:15', hasRaw: true, reuseCount: 0, thumbColor: '#e0e7ff', thumbUrl: '' },
-            { id: 'v-105-5', name: 'RE05_ES_文字放大镜版.mp4', duration: '00:14', hasRaw: true, reuseCount: 0, thumbColor: '#dbeafe', thumbUrl: '' },
-            { id: 'v-105-6', name: 'RE06_ES_慢动作卡点版.mp4', duration: '00:13', hasRaw: true, reuseCount: 0, thumbColor: '#fef3c7', thumbUrl: '' },
-            { id: 'v-105-7', name: 'RE07_ES_互动投票贴纸版.mp4', duration: '00:14', hasRaw: true, reuseCount: 0, thumbColor: '#dcfce7', thumbUrl: '' },
-            { id: 'v-105-8', name: 'RE08_ES_高饱和调色版.mp4', duration: '00:13', hasRaw: true, reuseCount: 0, thumbColor: '#ffedd5', thumbUrl: '' },
-            { id: 'v-105-9', name: 'RE09_ES_加速混剪版.mp4', duration: '00:12', hasRaw: true, reuseCount: 0, thumbColor: '#f3e8ff', thumbUrl: '' },
-            { id: 'v-105-10', name: 'RE10_ES_结尾引导下载版.mp4', duration: '00:14', hasRaw: true, reuseCount: 0, thumbColor: '#e0f2fe', thumbUrl: '' }
+            { id: 'v-101-3', name: '03_Sara_居家沙发口播.mp4', duration: '00:16', hasRaw: true, reuseCount: 1, thumbColor: '#ede9fe', thumbUrl: '' }
           ]
         }
       ],
@@ -648,26 +563,6 @@
           status: '稳定合作',
           rating: 5,
           notes: '阿语头部供应链，整批 10-15 条交付仅需 3 天，100% 附带无水印原视频，二剪友好。'
-        },
-        {
-          id: 'ag-2',
-          name: 'Bosphorus Talent TR',
-          contact: 'Telegram: @bosphorus_kol',
-          regions: 'TR (土耳其)',
-          priceRange: '$70 - $90 / 条',
-          status: '稳定合作',
-          rating: 5,
-          notes: '擅长颜值达人对口型与热歌卡点，镜头感好，修改响应快。'
-        },
-        {
-          id: 'ag-3',
-          name: 'Levant Creators Studio',
-          contact: 'WhatsApp: +962 79 514 2201',
-          regions: 'AR / ES',
-          priceRange: '$65 - $85 / 条',
-          status: '测试中',
-          rating: 4,
-          notes: '主打生活化口播场景，性价比高，下单前需提醒保留原视频。'
         }
       ]
     };
@@ -687,11 +582,364 @@
       activeDetailSource: 'main'
     };
 
-    // 内存中的临时 Blob 播放 URL 与原始 File/Blob 映射（支持同会话视频播放 & 双轨打包下载）
     const expandedBatchIds = new Set();
     const sessionMediaUrls = {};
     const sessionMediaBlobs = {};
 
+    /**
+     * =========================================================================
+     * 1.5 Supabase 客户端初始化、数据库读写 & Storage 视频/封面上传
+     * =========================================================================
+     */
+    let supabaseClient = null;
+    let supabaseSyncTimer = null;
+    let isSupabaseSyncing = false;
+
+    function getSupabaseConfig() {
+      try {
+        const raw = localStorage.getItem(SUPABASE_CFG_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.url && parsed.anonKey) return parsed;
+        }
+      } catch (_) {}
+      if (EMBEDDED_SUPABASE_CONFIG.url && EMBEDDED_SUPABASE_CONFIG.anonKey) {
+        return { ...EMBEDDED_SUPABASE_CONFIG };
+      }
+      return null;
+    }
+
+    function initSupabaseClient() {
+      const cfg = getSupabaseConfig();
+      if (!cfg || !cfg.url || !cfg.anonKey || !window.supabase) {
+        supabaseClient = null;
+        return null;
+      }
+      try {
+        supabaseClient = window.supabase.createClient(cfg.url, cfg.anonKey);
+        return supabaseClient;
+      } catch (err) {
+        console.error('Supabase 客户端初始化失败:', err);
+        supabaseClient = null;
+        return null;
+      }
+    }
+
+    function updateSupabaseBadge(customText = '', status = '') {
+      const dot = document.getElementById('supabaseSyncDot');
+      const txt = document.getElementById('supabaseSyncText');
+      const topLabel = document.getElementById('topSupabaseBtnLabel');
+      const cfg = getSupabaseConfig();
+
+      const labelText = customText || (cfg ? '已连 Supabase' : '连接 Supabase');
+      if (txt) txt.textContent = labelText;
+      if (topLabel) topLabel.textContent = customText || (cfg ? 'Supabase 已连接' : '连接 Supabase');
+
+      if (dot) {
+        if (status === 'ok' || (!status && cfg)) {
+          dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500';
+        } else if (status === 'busy') {
+          dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse';
+        } else if (status === 'err') {
+          dot.className = 'w-1.5 h-1.5 rounded-full bg-rose-500';
+        } else {
+          dot.className = 'w-1.5 h-1.5 rounded-full bg-slate-300';
+        }
+      }
+    }
+
+    function openSupabaseModal() {
+      const cfg = getSupabaseConfig() || EMBEDDED_SUPABASE_CONFIG;
+      document.getElementById('sbUrl').value = cfg.url || '';
+      document.getElementById('sbAnonKey').value = cfg.anonKey || '';
+      document.getElementById('sbTableName').value = cfg.tableName || 'kol_workspace';
+      document.getElementById('sbBucketName').value = cfg.bucketName || 'kol-videos';
+      document.getElementById('sbWorkspaceRowId').value = cfg.rowId || 'main_workspace';
+      document.getElementById('sbAutoSync').checked = cfg.autoSync !== false;
+      const resBox = document.getElementById('sbTestResult');
+      resBox.classList.add('hidden');
+      document.getElementById('supabaseModal').classList.remove('hidden');
+      safeRenderIcons();
+    }
+
+    function closeSupabaseModal() {
+      document.getElementById('supabaseModal').classList.add('hidden');
+    }
+
+    function clearSupabaseConfig() {
+      localStorage.removeItem(SUPABASE_CFG_KEY);
+      supabaseClient = null;
+      updateSupabaseBadge();
+      closeSupabaseModal();
+      showToast('已断开本机 Supabase 配置');
+    }
+
+    async function handleSaveSupabaseConfig(e) {
+      e.preventDefault();
+      const cfg = {
+        url: document.getElementById('sbUrl').value.trim().replace(/\/+$/, ''),
+        anonKey: document.getElementById('sbAnonKey').value.trim(),
+        tableName: document.getElementById('sbTableName').value.trim() || 'kol_workspace',
+        bucketName: document.getElementById('sbBucketName').value.trim() || 'kol-videos',
+        rowId: document.getElementById('sbWorkspaceRowId').value.trim() || 'main_workspace',
+        autoSync: document.getElementById('sbAutoSync').checked
+      };
+
+      const resBox = document.getElementById('sbTestResult');
+      resBox.className = 'rounded-xl p-2.5 text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200';
+      resBox.textContent = '正在测试 Supabase 数据库连接...';
+      resBox.classList.remove('hidden');
+
+      localStorage.setItem(SUPABASE_CFG_KEY, JSON.stringify(cfg));
+      const client = initSupabaseClient();
+      if (!client) {
+        resBox.className = 'rounded-xl p-2.5 text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200';
+        resBox.textContent = 'Supabase SDK 未加载或参数格式有误，请检查 URL 与 Key';
+        return;
+      }
+
+      try {
+        const { data, error } = await client
+          .from(cfg.tableName)
+          .select('id, payload, updated_at')
+          .eq('id', cfg.rowId)
+          .maybeSingle();
+
+        if (error) {
+          throw new Error(error.message || '数据表查询失败，请确认已运行建表 SQL');
+        }
+
+        updateSupabaseBadge('已连 Supabase', 'ok');
+        closeSupabaseModal();
+
+        if (data && data.payload && Array.isArray(data.payload.batches) && data.payload.batches.length > 0) {
+          // 云端已有数据：拉取云端最新台账覆盖本地
+          state.data = preserveLedgerSchema(data.payload);
+          await persistWorkspaceStateToIdb(state.data);
+          render();
+          showToast(`已连接 Supabase，并同步云端 ${state.data.batches.length} 个批次`);
+        } else {
+          // 云端为空表：把当前本机台账自动初始化写入云端
+          await syncNowToSupabase(false);
+        }
+      } catch (err) {
+        updateSupabaseBadge('连接异常', 'err');
+        resBox.className = 'rounded-xl p-2.5 text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200';
+        resBox.textContent = `连接失败：${err.message}`;
+      }
+    }
+
+    function scheduleSupabaseAutoSync() {
+      const cfg = getSupabaseConfig();
+      if (!cfg || !cfg.autoSync) return;
+      clearTimeout(supabaseSyncTimer);
+      updateSupabaseBadge('准备同步...', 'busy');
+      supabaseSyncTimer = setTimeout(() => {
+        syncNowToSupabase(true);
+      }, 1500);
+    }
+
+    async function syncNowToSupabase(isSilent = false) {
+      const cfg = getSupabaseConfig();
+      if (!cfg) {
+        if (!isSilent) openSupabaseModal();
+        return;
+      }
+      const client = supabaseClient || initSupabaseClient();
+      if (!client) return;
+
+      if (isSupabaseSyncing) return;
+      isSupabaseSyncing = true;
+      updateSupabaseBadge('云端同步中...', 'busy');
+
+      try {
+        const cleanPayload = JSON.parse(JSON.stringify(state.data));
+        const { error } = await client
+          .from(cfg.tableName)
+          .upsert({
+            id: cfg.rowId,
+            payload: cleanPayload,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'id' });
+
+        if (error) throw new Error(error.message);
+
+        updateSupabaseBadge('已同步到 Supabase', 'ok');
+        if (!isSilent) {
+          showToast('台账已实时写入 Supabase 云端数据库！');
+        }
+      } catch (err) {
+        console.error('Supabase 同步失败:', err);
+        updateSupabaseBadge('同步失败', 'err');
+        if (!isSilent) {
+          showToast(`Supabase 同步失败：${err.message}`);
+        }
+      } finally {
+        isSupabaseSyncing = false;
+      }
+    }
+
+    /**
+     * 将单个视频文件或封面图上传至 Supabase Storage，并返回长期公开可访问的 Public URL
+     */
+    async function uploadBlobToSupabaseStorage(blob, storagePath, contentType = 'video/mp4') {
+      const cfg = getSupabaseConfig();
+      if (!cfg || !blob) return '';
+      const client = supabaseClient || initSupabaseClient();
+      if (!client) return '';
+
+      try {
+        const { error } = await client.storage
+          .from(cfg.bucketName)
+          .upload(storagePath, blob, {
+            contentType,
+            upsert: true
+          });
+
+        if (error) {
+          console.warn('Supabase Storage 上传失败:', error.message);
+          return '';
+        }
+
+        const { data } = client.storage
+          .from(cfg.bucketName)
+          .getPublicUrl(storagePath);
+
+        return (data && data.publicUrl) ? data.publicUrl : '';
+      } catch (err) {
+        console.warn('Storage 上传异常:', err);
+        return '';
+      }
+    }
+
+    function dataUrlToBlob(dataUrl) {
+      try {
+        const parts = dataUrl.split(',');
+        const mime = parts[0].match(/:(.*?);/)[1] || 'image/jpeg';
+        const binStr = atob(parts[1]);
+        const len = binStr.length;
+        const arr = new Uint8Array(len);
+        for (let i = 0; i < len; i++) arr[i] = binStr.charCodeAt(i);
+        return new Blob([arr], { type: mime });
+      } catch (_) {
+        return null;
+      }
+    }
+
+    /**
+     * 一键将本机 IndexedDB 缓存的视频与 Base64 封面图批量迁移上传到 Supabase Storage
+     */
+    async function migrateLocalVideosToSupabase() {
+      const cfg = getSupabaseConfig();
+      if (!cfg) {
+        showToast('请先填写 Project URL 与 Key');
+        return;
+      }
+      const client = supabaseClient || initSupabaseClient();
+      if (!client) return;
+
+      await hydrateMediaFromIndexedDb();
+      let uploadedFiles = 0;
+      let totalTasks = 0;
+
+      for (const batch of state.data.batches) {
+        for (const v of (batch.videos || [])) {
+          if (v.thumbUrl && v.thumbUrl.startsWith('data:image/')) totalTasks++;
+          if (sessionMediaBlobs[`${v.id}::main`] && !v.mainUrl) totalTasks++;
+          if (sessionMediaBlobs[`${v.id}::raw`] && !v.rawUrl) totalTasks++;
+        }
+      }
+
+      if (totalTasks === 0) {
+        await syncNowToSupabase(false);
+        return;
+      }
+
+      showToast(`开始迁移 ${totalTasks} 个媒体文件到 Supabase Storage...`);
+
+      for (const batch of state.data.batches) {
+        for (const v of (batch.videos || [])) {
+          // 1. 迁移 Base64 封面图到 Storage（大幅瘦身 JSON 体积）
+          if (v.thumbUrl && v.thumbUrl.startsWith('data:image/')) {
+            const imgBlob = dataUrlToBlob(v.thumbUrl);
+            if (imgBlob) {
+              const pubThumb = await uploadBlobToSupabaseStorage(imgBlob, `covers/${batch.id}/${v.id}.jpg`, 'image/jpeg');
+              if (pubThumb) {
+                v.thumbUrl = pubThumb;
+                uploadedFiles++;
+              }
+            }
+          }
+
+          // 2. 迁移成片视频到 Storage
+          const mainBlob = sessionMediaBlobs[`${v.id}::main`];
+          if (mainBlob && !v.mainUrl) {
+            const ext = (v.name || '').split('.').pop() || 'mp4';
+            const pubMain = await uploadBlobToSupabaseStorage(mainBlob, `videos/${batch.id}/${v.id}_main.${ext}`, mainBlob.type || 'video/mp4');
+            if (pubMain) {
+              v.mainUrl = pubMain;
+              uploadedFiles++;
+            }
+          }
+
+          // 3. 迁移原视频到 Storage
+          const rawBlob = sessionMediaBlobs[`${v.id}::raw`];
+          if (rawBlob && !v.rawUrl) {
+            const ext = (v.rawFileName || v.name || '').split('.').pop() || 'mp4';
+            const pubRaw = await uploadBlobToSupabaseStorage(rawBlob, `videos/${batch.id}/${v.id}_raw.${ext}`, rawBlob.type || 'video/mp4');
+            if (pubRaw) {
+              v.rawUrl = pubRaw;
+              uploadedFiles++;
+            }
+          }
+        }
+      }
+
+      saveWorkspaceData();
+      await syncNowToSupabase(true);
+      render();
+      showToast(`迁移完成！已将 ${uploadedFiles} 个视频/封面上传至 Supabase 云端`);
+    }
+
+    /**
+     * 启动时从 Supabase 拉取最新云端台账
+     */
+    async function bootFromSupabase() {
+      const cfg = getSupabaseConfig();
+      if (!cfg) return false;
+      const client = initSupabaseClient();
+      if (!client) return false;
+
+      updateSupabaseBadge('正在拉取云端...', 'busy');
+      try {
+        const { data, error } = await client
+          .from(cfg.tableName)
+          .select('payload')
+          .eq('id', cfg.rowId)
+          .maybeSingle();
+
+        if (error) throw new Error(error.message);
+
+        if (data && data.payload && Array.isArray(data.payload.batches)) {
+          state.data = preserveLedgerSchema(data.payload);
+          await persistWorkspaceStateToIdb(state.data);
+          updateSupabaseBadge('已连 Supabase', 'ok');
+          return true;
+        }
+        updateSupabaseBadge('已连 Supabase', 'ok');
+        return false;
+      } catch (err) {
+        console.error('启动拉取 Supabase 失败:', err);
+        updateSupabaseBadge('云端读取失败', 'err');
+        return false;
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 2. 本地 IndexedDB 离线缓存（作为无网络时的双保险缓冲）
+     * =========================================================================
+     */
     function openMediaDb() {
       return new Promise((resolve, reject) => {
         if (!window.indexedDB) {
@@ -761,7 +1009,6 @@
         });
       } catch (err) {
         console.warn('IndexedDB 缓存视频跳过:', err);
-        showToast('视频文件未能持久化，请检查浏览器存储空间');
       }
     }
 
@@ -811,15 +1058,20 @@
       }
     }
 
-    function getPlayableMediaUrls(videoId) {
+    /**
+     * 获取当前可播放的视频地址：优先使用云端 Supabase Storage 永久直链，其次回退本机 Blob 缓存
+     */
+    function getPlayableMediaUrls(videoObj) {
+      if (!videoObj) return { mainUrl: '', rawUrl: '' };
+      const vid = typeof videoObj === 'string' ? videoObj : videoObj.id;
+      const cloudMain = typeof videoObj === 'object' ? (videoObj.mainUrl || '') : '';
+      const cloudRaw = typeof videoObj === 'object' ? (videoObj.rawUrl || '') : '';
       return {
-        mainUrl: sessionMediaUrls[`${videoId}::main`] || '',
-        rawUrl: sessionMediaUrls[`${videoId}::raw`] || ''
+        mainUrl: cloudMain || sessionMediaUrls[`${vid}::main`] || '',
+        rawUrl: cloudRaw || sessionMediaUrls[`${vid}::raw`] || ''
       };
     }
 
-
-    // 将 2026-12-03 台账字段映射到当前页面字段；原始字段全部保留，不覆盖、不丢弃。
     function preserveLedgerSchema(data) {
       const source = data && data.data && Array.isArray(data.data.batches) ? data.data : data;
       if (!source || !Array.isArray(source.batches)) throw new Error('台账文件格式不正确');
@@ -863,14 +1115,12 @@
         if (!parsed || !Array.isArray(parsed.batches)) return JSON.parse(JSON.stringify(DEFAULT_DATA));
         return preserveLedgerSchema(parsed);
       } catch (e) {
-        console.warn('读取本地台账失败，等待 IndexedDB 恢复:', e);
         return JSON.parse(JSON.stringify(DEFAULT_DATA));
       }
     }
 
     let workspacePersistQueue = Promise.resolve();
-    function saveWorkspaceData(skipGithubPush = false) {
-      // IndexedDB 保存完整原始数据（localStorage 仅保存轻量备份，避免 5MB 限制）
+    function saveWorkspaceData(skipCloudSync = false) {
       const snapshot = JSON.stringify(state.data);
       workspacePersistQueue = workspacePersistQueue.then(async () => {
         try {
@@ -884,305 +1134,25 @@
           });
         } catch (err) {
           console.error('完整台账保存失败:', err);
-          showToast('本地完整保存失败，请检查浏览器存储空间');
         }
       });
+
       try {
         const slim = JSON.parse(snapshot);
         slim.batches.forEach(b => (b.videos || []).forEach(v => {
-          if (v.thumbUrl && v.thumbUrl.length > 6000) v.thumbUrl = '';
+          if (v.thumbUrl && v.thumbUrl.startsWith('data:') && v.thumbUrl.length > 6000) v.thumbUrl = '';
         }));
         localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
-      } catch (err) {
-        console.warn('轻量备份写入失败，完整数据仍由 IndexedDB 保存:', err);
-      }
-      if (typeof window.__syncWorkspaceToCloud === 'function') window.__syncWorkspaceToCloud(state.data);
-      // 本地编辑只保存到当前浏览器；只有用户点击“发布同步到网页”才写入 GitHub。
-    }
-
-    /**
-     * =========================================================================
-     * 1.5 GitHub 手动发布同步（仅点击发布按钮时写入仓库 data.json）
-     * =========================================================================
-     */
-    let githubPushTimer = null;
-    let isGithubPushing = false;
-    let pendingGithubPushAfterCurrent = false;
-    let lastSyncedContentSignature = '';
-
-    function getGithubSyncConfig() {
-      try {
-        const raw = localStorage.getItem(GITHUB_SYNC_KEY);
-        return raw ? JSON.parse(raw) : null;
-      } catch (_) {
-        return null;
-      }
-    }
-
-    function detectGithubRepoFromLocation() {
-      try {
-        const host = window.location.hostname || '';
-        const pathParts = window.location.pathname.split('/').filter(Boolean);
-        if (host.endsWith('.github.io')) {
-          const owner = host.replace('.github.io', '');
-          const repo = pathParts[0] || `${owner}.github.io`;
-          return { owner, repo };
-        }
       } catch (_) {}
-      return { owner: '', repo: '' };
-    }
 
-    function updateGithubSyncBadge(customText = '', status = '') {
-      const dot = document.getElementById('githubSyncDot');
-      const txt = document.getElementById('githubSyncText');
-      if (!dot || !txt) return;
-
-      const cfg = getGithubSyncConfig();
-      if (customText) {
-        txt.textContent = customText;
-      } else if (cfg && cfg.owner && cfg.repo && cfg.token) {
-        txt.textContent = '已连 GitHub 同步';
-      } else {
-        txt.textContent = '配置云端同步';
-      }
-
-      if (status === 'ok' || (!status && cfg && cfg.token)) {
-        dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500';
-      } else if (status === 'busy') {
-        dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse';
-      } else if (status === 'err') {
-        dot.className = 'w-1.5 h-1.5 rounded-full bg-rose-500';
-      } else {
-        dot.className = 'w-1.5 h-1.5 rounded-full bg-slate-300';
-      }
-    }
-
-    function openGithubSyncModal() {
-      const cfg = getGithubSyncConfig() || {};
-      const detected = detectGithubRepoFromLocation();
-      document.getElementById('ghOwner').value = cfg.owner || detected.owner || '';
-      document.getElementById('ghRepo').value = cfg.repo || detected.repo || '';
-      document.getElementById('ghBranch').value = cfg.branch || 'main';
-      document.getElementById('ghFilePath').value = cfg.filePath || 'data.json';
-      document.getElementById('ghToken').value = cfg.token || '';
-      const autoSyncEl = document.getElementById('ghAutoSync');
-      if (autoSyncEl) autoSyncEl.checked = false;
-      document.getElementById('githubSyncModal').classList.remove('hidden');
-      safeRenderIcons();
-    }
-
-    function closeGithubSyncModal() {
-      document.getElementById('githubSyncModal').classList.add('hidden');
-    }
-
-    function clearGithubSyncConfig() {
-      localStorage.removeItem(GITHUB_SYNC_KEY);
-      updateGithubSyncBadge();
-      closeGithubSyncModal();
-      showToast('已清除本机 GitHub 同步配置');
-    }
-
-    async function handleSaveGithubSyncConfig(e) {
-      e.preventDefault();
-      const cfg = {
-        owner: document.getElementById('ghOwner').value.trim(),
-        repo: document.getElementById('ghRepo').value.trim(),
-        branch: document.getElementById('ghBranch').value.trim() || 'main',
-        filePath: (document.getElementById('ghFilePath').value.trim() || 'data.json').replace(/^\/+/, ''),
-        token: document.getElementById('ghToken').value.trim(),
-        autoSync: false
-      };
-      localStorage.setItem(GITHUB_SYNC_KEY, JSON.stringify(cfg));
-      updateGithubSyncBadge();
-      closeGithubSyncModal();
-      showToast('GitHub 配置已保存。需要发布时，请手动点击「发布同步到网页」');
-    }
-
-    function scheduleGithubAutoPush() {
-      // 已停用自动同步：保留空函数兼容旧调用，只有手动点击发布按钮才会推送。
-      clearTimeout(githubPushTimer);
-    }
-
-    function utf8ToBase64(str) {
-      const bytes = new TextEncoder().encode(str);
-      let bin = '';
-      for (let i = 0; i < bytes.length; i++) {
-        bin += String.fromCharCode(bytes[i]);
-      }
-      return btoa(bin);
-    }
-
-    async function pushWorkspaceToGithub(isSilent = false) {
-      const cfg = getGithubSyncConfig();
-      if (!cfg || !cfg.owner || !cfg.repo || !cfg.token) {
-        if (!isSilent) openGithubSyncModal();
-        return;
-      }
-      clearTimeout(githubPushTimer);
-
-      const coreSnapshot = JSON.stringify({
-        batches: state.data.batches,
-        agencies: state.data.agencies
-      });
-      if (isSilent && coreSnapshot === lastSyncedContentSignature) {
-        updateGithubSyncBadge('已同步到网页', 'ok');
-        return;
-      }
-
-      if (isGithubPushing) {
-        pendingGithubPushAfterCurrent = true;
-        return;
-      }
-      isGithubPushing = true;
-      updateGithubSyncBadge('同步中...', 'busy');
-
-      try {
-        const apiUrl = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${cfg.filePath}`;
-        const headers = {
-          'Authorization': `Bearer ${cfg.token}`,
-          'Accept': 'application/vnd.github+json',
-          'Content-Type': 'application/json'
-        };
-
-        // 1. 先获取当前文件 sha（若文件已存在）
-        let existingSha = '';
-        const getRes = await fetch(`${apiUrl}?ref=${encodeURIComponent(cfg.branch || 'main')}&t=${Date.now()}`, { headers });
-        if (getRes.ok) {
-          const meta = await getRes.json();
-          existingSha = meta.sha || '';
-        }
-
-        // 2. 组装公开展示友好的快照（保留所有预览图、统一文案与网盘链接）
-        const payloadObj = {
-          updatedAt: new Date().toISOString(),
-          version: 'v2',
-          data: {
-            mode: 'public',
-            batches: state.data.batches,
-            agencies: state.data.agencies
-          }
-        };
-        const contentBase64 = utf8ToBase64(JSON.stringify(payloadObj));
-
-        const body = {
-          message: `chore: sync kol batches (${new Date().toISOString().slice(0, 16)})`,
-          content: contentBase64,
-          branch: cfg.branch || 'main'
-        };
-        if (existingSha) body.sha = existingSha;
-
-        const putRes = await fetch(apiUrl, {
-          method: 'PUT',
-          headers,
-          body: JSON.stringify(body)
-        });
-
-        if (!putRes.ok) {
-          const errJson = await putRes.json().catch(() => ({}));
-          throw new Error(errJson.message || `HTTP ${putRes.status}`);
-        }
-
-        lastSyncedContentSignature = coreSnapshot;
-        updateGithubSyncBadge('已同步到网页', 'ok');
-        if (!isSilent) {
-          showToast('已发布到 GitHub！同事打开或刷新网页即可直接看到全部预览图与网盘链接');
-        }
-      } catch (err) {
-        console.error('GitHub 同步失败:', err);
-        updateGithubSyncBadge('同步失败', 'err');
-        if (!isSilent) {
-          showToast(`同步失败：${err.message || '请检查 Token 权限与仓库名'}`);
-        }
-      } finally {
-        isGithubPushing = false;
-        if (pendingGithubPushAfterCurrent) {
-          pendingGithubPushAfterCurrent = false;
-          // 不自动补发；等待用户手动点击同步按钮。
-        }
-      }
-    }
-
-    /**
-     * 启动时恢复本地 IndexedDB 数据，若为新访客/同事则自动拉取网站同目录下的 data.json
-     */
-    async function loadRemotePublishedDataOnBoot() {
-      const cfg = getGithubSyncConfig();
-      const isOperator = Boolean(cfg && cfg.token);
-
-      // 管理员保留本机工作区；普通访问者始终以 GitHub Pages 发布的 data.json 为准。
-      // 不再因为同事浏览器里存在旧 localStorage / IndexedDB 就跳过云端拉取。
-      if (isOperator) {
-        const idbData = await restoreWorkspaceStateFromIdb();
-        if (idbData && Array.isArray(idbData.batches) && idbData.batches.length) {
-          state.data = preserveLedgerSchema(idbData);
-          setMode('edit', true);
-          render();
-        }
-        return;
-      }
-
-      try {
-        const remoteUrl = new URL('./data.json', document.baseURI);
-        remoteUrl.searchParams.set('_', String(Date.now()));
-        const res = await fetch(remoteUrl.href, {
-          method: 'GET',
-          cache: 'no-store',
-          credentials: 'same-origin',
-          headers: { 'Accept': 'application/json' }
-        });
-        if (!res.ok) throw new Error(`读取云端台账失败（HTTP ${res.status}）`);
-
-        const json = await res.json();
-        const remoteSource = json && json.data && Array.isArray(json.data.batches)
-          ? json.data
-          : (json && Array.isArray(json.batches) ? json : null);
-        if (!remoteSource || !Array.isArray(remoteSource.batches)) {
-          throw new Error('data.json 格式不正确，找不到 batches 数据');
-        }
-
-        // 映射兼容字段时保留原始字段，thumbUrl / driveUrl 等云端字段完整保留。
-        const normalized = preserveLedgerSchema(remoteSource);
-        state.data = {
-          ...normalized,
-          mode: 'public',
-          batches: normalized.batches,
-          agencies: Array.isArray(normalized.agencies) ? normalized.agencies : []
-        };
-        lastSyncedContentSignature = JSON.stringify({
-          batches: state.data.batches,
-          agencies: state.data.agencies
-        });
-
-        // 更新本机只读缓存，下一次加载仍会重新检查云端版本。
-        await persistWorkspaceStateToIdb(state.data);
-        try {
-          const slim = JSON.parse(JSON.stringify(state.data));
-          slim.batches.forEach(b => (b.videos || []).forEach(v => {
-            if (v.thumbUrl && v.thumbUrl.length > 6000) v.thumbUrl = '';
-          }));
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
-        } catch (cacheErr) {
-          console.warn('云端台账本地轻量缓存写入失败:', cacheErr);
-        }
-
-        setMode('public', true);
-        syncFilterUI();
-        render();
-        updateGithubSyncBadge('已加载云端共享台账', 'ok');
-      } catch (err) {
-        console.error('加载 GitHub Pages 云端台账失败:', err);
-        // 云端暂时不可用时才回退到本机缓存，并强制只读展示。
-        state.data.mode = 'public';
-        setMode('public', true);
-        render();
-        updateGithubSyncBadge('云端读取失败', 'err');
-        showToast(`暂时无法读取云端台账：${err.message || '请检查 data.json 路径及仓库 Pages 发布状态'}`);
+      if (!skipCloudSync) {
+        scheduleSupabaseAutoSync();
       }
     }
 
     /**
      * =========================================================================
-     * 2. 辅助工具与多帧人物识别封面提取（跳过黑屏，优先捕捉清晰人物出镜帧）
+     * 3. 辅助工具与多帧人物识别封面提取
      * =========================================================================
      */
     function escapeHtml(str) {
@@ -1212,7 +1182,7 @@
       window.__toastTimer = setTimeout(() => {
         el.classList.add('hidden');
         el.classList.remove('flex');
-      }, 2600);
+      }, 2800);
     }
 
     function copyText(text, successMsg = '已复制到剪贴板') {
@@ -1320,14 +1290,7 @@
       if (avgLuma > 242 && stdDev < 15) return -500;
 
       const brightnessBonus = 1 - Math.min(1, Math.abs(avgLuma - 125) / 110);
-      const portraitScore =
-        centerSkinRatio * 480 +
-        skinRatio * 180 +
-        Math.min(stdDev, 75) * 0.65 +
-        Math.min(avgEdge, 28) * 0.9 +
-        brightnessBonus * 25;
-
-      return portraitScore;
+      return centerSkinRatio * 480 + skinRatio * 180 + Math.min(stdDev, 75) * 0.65 + Math.min(avgEdge, 28) * 0.9 + brightnessBonus * 25;
     }
 
     function inspectVideoBlob(blob) {
@@ -1340,14 +1303,14 @@
         video.src = tempUrl;
 
         let settled = false;
-        const finish = (durationStr, thumbUrl) => {
+        const finish = (durationStr, thumbUrl, thumbBlob) => {
           if (settled) return;
           settled = true;
           try { URL.revokeObjectURL(tempUrl); } catch (_) {}
-          resolve({ duration: durationStr, thumbUrl });
+          resolve({ duration: durationStr, thumbUrl, thumbBlob });
         };
 
-        const timer = setTimeout(() => finish('00:15', ''), 6500);
+        const timer = setTimeout(() => finish('00:15', '', null), 6500);
 
         video.onloadedmetadata = async () => {
           const dur = video.duration;
@@ -1365,8 +1328,8 @@
 
           const canvas = document.createElement('canvas');
           const ratio = (video.videoWidth && video.videoHeight) ? (video.videoWidth / video.videoHeight) : (9 / 16);
-          canvas.width = 216;
-          canvas.height = Math.max(120, Math.round(216 / ratio));
+          canvas.width = 240;
+          canvas.height = Math.max(135, Math.round(240 / ratio));
           const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
           let bestScore = -Infinity;
@@ -1402,19 +1365,20 @@
               const score = scoreVideoFrameForPortrait(ctx, canvas.width, canvas.height);
               if (score > bestScore) {
                 bestScore = score;
-                bestDataUrl = canvas.toDataURL('image/jpeg', 0.72);
+                bestDataUrl = canvas.toDataURL('image/jpeg', 0.76);
               }
               if (score > 85) break;
             }
           } catch (_) {}
 
           clearTimeout(timer);
-          finish(durStr, bestDataUrl);
+          const thumbBlob = bestDataUrl ? dataUrlToBlob(bestDataUrl) : null;
+          finish(durStr, bestDataUrl, thumbBlob);
         };
 
         video.onerror = () => {
           clearTimeout(timer);
-          finish('00:15', '');
+          finish('00:15', '', null);
         };
       });
     }
@@ -1430,7 +1394,12 @@
         if (blob instanceof Blob) {
           const info = await inspectVideoBlob(blob);
           if (info.thumbUrl) {
-            v.thumbUrl = info.thumbUrl;
+            if (info.thumbBlob && getSupabaseConfig()) {
+              const cloudThumb = await uploadBlobToSupabaseStorage(info.thumbBlob, `covers/${batch.id}/${v.id}.jpg`, 'image/jpeg');
+              v.thumbUrl = cloudThumb || info.thumbUrl;
+            } else {
+              v.thumbUrl = info.thumbUrl;
+            }
             if (info.duration) v.duration = info.duration;
             updatedCount++;
           }
@@ -1451,7 +1420,7 @@
 
     /**
      * =========================================================================
-     * 3. 视图切换与顶部筛选控制
+     * 4. 视图切换与顶部筛选控制
      * =========================================================================
      */
     function switchTab(tab) {
@@ -1498,7 +1467,7 @@
       }
     }
 
-    function setMode(mode, skipGithubPush = false) {
+    function setMode(mode, skipCloudSync = false) {
       state.data.mode = mode;
       const btnEdit = document.getElementById('btnModeEdit');
       const btnPublic = document.getElementById('btnModePublic');
@@ -1519,7 +1488,7 @@
         if (btnPrimaryAction) btnPrimaryAction.classList.add('lg:hidden');
         if (btnPrimaryActionMobile) btnPrimaryActionMobile.classList.add('hidden');
       }
-      saveWorkspaceData(skipGithubPush);
+      saveWorkspaceData(skipCloudSync);
       render();
     }
 
@@ -1574,7 +1543,7 @@
         if (state.filters.region !== 'ALL' && b.region !== state.filters.region) return false;
         if (state.filters.format !== 'ALL' && b.format !== state.filters.format) return false;
         if (state.filters.search) {
-          const hay = `${b.title} ${b.agency || ''} ${b.caption || ''} ${b.notes || ''} ${(b.videos || []).map(v => v.name).join(' ')}`.toLowerCase();
+          const hay = `${b.title} ${b.agency || ''} ${b.caption || ''} ${b.captionZh || ''} ${b.notes || ''} ${(b.videos || []).map(v => v.name).join(' ')}`.toLowerCase();
           if (!hay.includes(state.filters.search)) return false;
         }
         return true;
@@ -1583,7 +1552,7 @@
 
     /**
      * =========================================================================
-     * 4. 核心渲染：批次列表（只展示上传视频）& 中介档案
+     * 5. 核心渲染：批次列表 & 中介档案
      * =========================================================================
      */
     function render() {
@@ -1641,6 +1610,7 @@
         const previewGroups = allVideoGroups.map(g => ({ ...g, previewItems: isExpanded ? g.items : g.items.slice(0, 10) }));
         const remainCount = previewGroups.reduce((sum, g) => sum + Math.max(0, g.items.length - g.previewItems.length), 0);
         const hasDrive = Boolean(batch.driveUrl && batch.driveUrl.trim());
+        const hasRawVideos = Boolean(batch.hasRaw) || videos.some(v => v.hasRaw || Boolean(v.rawUrl) || Boolean(sessionMediaBlobs[`${v.id}::raw`]));
 
         return `
           <article class="bg-white rounded-2xl border border-slate-200/90 shadow-2xs hover:shadow-md hover:border-slate-300/90 transition overflow-hidden">
@@ -1666,7 +1636,7 @@
                 </div>
               </div>
 
-              <!-- 右侧快捷操作组：网盘整包 + 双轨打包下载 + 复用计数 -->
+              <!-- 右侧快捷操作组 -->
               <div class="flex flex-wrap items-center gap-2 shrink-0">
                 ${hasDrive ? `
                   <div class="inline-flex items-center rounded-xl bg-indigo-50 border border-indigo-200 overflow-hidden">
@@ -1678,6 +1648,16 @@
                       <i data-lucide="copy" class="w-3.5 h-3.5"></i>
                     </button>
                   </div>
+                ` : ''}
+
+                <button onclick="downloadBatchZip('${batch.id}', 'main')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition cursor-pointer">
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i> 下载成片 ZIP
+                </button>
+
+                ${hasRawVideos ? `
+                  <button onclick="downloadBatchZip('${batch.id}', 'raw')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold hover:bg-emerald-100 transition cursor-pointer">
+                    <i data-lucide="film" class="w-3.5 h-3.5"></i> 下载原视频 ZIP
+                  </button>
                 ` : ''}
 
                 <button onclick="openBatchDetail('${batch.id}')" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition cursor-pointer">
@@ -1704,26 +1684,29 @@
               </div>
             ` : ''}
 
-            <!-- 整批上传视频缩略图网格（仅展示上传成片，不混入原视频） -->
+            <!-- 整批上传视频缩略图网格 -->
             <div class="p-5">
-              ${(() => {
-                return previewGroups.map(group => `
-                  <section class="mb-4 last:mb-0">
-                    ${group.label ? `<div class="flex items-center gap-2 mb-2"><span class="text-xs font-bold text-slate-700">${group.label}</span><span class="text-[10px] text-slate-400">${group.items.length} 条</span></div>` : ''}
-                    <div class="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2.5">
-                      ${group.previewItems.map((v, idx) => `
+              ${previewGroups.map(group => `
+                <section class="mb-4 last:mb-0">
+                  ${group.label ? `<div class="flex items-center gap-2 mb-2"><span class="text-xs font-bold text-slate-700">${group.label}</span><span class="text-[10px] text-slate-400">${group.items.length} 条</span></div>` : ''}
+                  <div class="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2.5">
+                    ${group.previewItems.map((v, idx) => {
+                      const playable = getPlayableMediaUrls(v);
+                      const isCloudReady = Boolean(v.mainUrl);
+                      return `
                         <div onclick="openBatchDetail('${batch.id}', '${v.id}')" class="group cursor-pointer">
                           <div class="relative aspect-[9/16] rounded-xl overflow-hidden border border-slate-200/90 flex items-center justify-center transition group-hover:ring-2 group-hover:ring-indigo-500" style="background-color: ${v.thumbColor || pickThumbColor(idx)}">
                             ${v.thumbUrl ? `<img src="${v.thumbUrl}" alt="${escapeHtml(v.name)}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />` : `<div class="text-center p-2"><span class="text-xs font-extrabold text-slate-700/70">#${String(idx + 1).padStart(2, '0')}</span></div>`}
+                            ${isCloudReady ? `<span class="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white/90" title="已存云端，任意设备可直接播放与下载"></span>` : (playable.mainUrl ? `<span class="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-indigo-500 ring-2 ring-white/90" title="本机视频已就绪"></span>` : '')}
                             <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-slate-900/75 text-white text-[10px] font-medium">${escapeHtml(v.duration || '00:15')}</span>
                           </div>
                           <p class="mt-1.5 text-[11px] font-medium text-slate-600 truncate group-hover:text-indigo-600" title="${escapeHtml(v.name)}">${escapeHtml(v.name)}</p>
                         </div>
-                      `).join('')}
-                    </div>
-                  </section>
-                `).join('');
-              })()}
+                      `;
+                    }).join('')}
+                  </div>
+                </section>
+              `).join('')}
 
               ${remainCount > 0 ? `
                 <div class="mt-3 text-right">
@@ -1830,7 +1813,7 @@
 
     /**
      * =========================================================================
-     * 5. 批次弹窗与 ZIP 一键智能拆包（自动提取人物出镜预览图）
+     * 6. 批次弹窗与 ZIP 一键智能拆包（同步上传到 Supabase Storage）
      * =========================================================================
      */
     function openBatchModal(batchId = null, defaultCategory = 'kol') {
@@ -1842,7 +1825,9 @@
       datalist.innerHTML = state.data.agencies.map(a => `<option value="${escapeHtml(a.name)}"></option>`).join('');
 
       document.getElementById('zipProgressWrap').classList.add('hidden');
-      document.getElementById('zipParseStatus').textContent = '自动拆分并智能提取人物出镜画面作为封面预览';
+      document.getElementById('zipParseStatus').textContent = getSupabaseConfig()
+        ? '已连接 Supabase：解析后将自动把视频与人物封面上传至云端存储'
+        : '自动拆分并智能提取人物出镜画面作为封面预览';
       const costField = document.getElementById('batchCostField');
       if (costField) costField.classList.toggle('hidden', defaultCategory === 'reedit');
 
@@ -1867,7 +1852,7 @@
         state.draftVideos = JSON.parse(JSON.stringify(batch.videos || []));
       } else {
         document.getElementById('batchModalTitle').textContent = defaultCategory === 'reedit' ? '上传二剪批次 (ZIP)' : '上传采买批次 (ZIP)';
-        document.getElementById('batchId').value = '';
+        document.getElementById('batchId').value = `batch-${Date.now()}`;
         document.getElementById('batchCategory').value = defaultCategory === 'reedit' ? 'reedit' : 'kol';
         document.getElementById('batchDate').value = new Date().toISOString().slice(0, 10);
         document.getElementById('batchHasRaw').checked = true;
@@ -1905,6 +1890,7 @@
     async function handleDraftCoverUpload(event, idx) {
       const file = event.target.files && event.target.files[0];
       if (!file || !file.type.startsWith('image/')) return;
+      const batchId = document.getElementById('batchId').value || `batch-${Date.now()}`;
       try {
         const dataUrl = await new Promise((resolve, reject) => {
           const reader = new FileReader();
@@ -1913,15 +1899,22 @@
           reader.readAsDataURL(file);
         });
         const img = new Image();
-        img.onload = () => {
+        img.onload = async () => {
           const maxW = 480, scale = Math.min(1, maxW / img.width);
           const canvas = document.createElement('canvas');
           canvas.width = Math.max(1, Math.round(img.width * scale));
           canvas.height = Math.max(1, Math.round(img.height * scale));
           canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-          if (state.draftVideos[idx]) {
-            state.draftVideos[idx].thumbUrl = canvas.toDataURL('image/jpeg', 0.82);
-            saveWorkspaceData();
+          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          const videoObj = state.draftVideos[idx];
+          if (videoObj) {
+            if (getSupabaseConfig()) {
+              const imgBlob = dataUrlToBlob(compressedDataUrl);
+              const cloudThumb = imgBlob ? await uploadBlobToSupabaseStorage(imgBlob, `covers/${batchId}/${videoObj.id}.jpg`, 'image/jpeg') : '';
+              videoObj.thumbUrl = cloudThumb || compressedDataUrl;
+            } else {
+              videoObj.thumbUrl = compressedDataUrl;
+            }
             renderDraftVideoList();
             showToast('视频封面已更新');
           }
@@ -1937,12 +1930,19 @@
       if (!file) return;
       const video = state.draftVideos[idx];
       if (!video) return;
+      const batchId = document.getElementById('batchId').value || `batch-${Date.now()}`;
+
       await persistMediaBlob(video.id, 'raw', file);
+      if (getSupabaseConfig()) {
+        showToast('正在上传原视频到 Supabase Storage...');
+        const ext = (file.name || '').split('.').pop() || 'mp4';
+        const cloudRaw = await uploadBlobToSupabaseStorage(file, `videos/${batchId}/${video.id}_raw.${ext}`, file.type || 'video/mp4');
+        if (cloudRaw) video.rawUrl = cloudRaw;
+      }
       video.hasRaw = true;
       video.rawFileName = file.name;
-      saveWorkspaceData();
       renderDraftVideoList();
-      showToast('原视频已上传，可在逐条查看中播放');
+      showToast('原视频已上传就绪');
       event.target.value = '';
     }
 
@@ -1954,11 +1954,13 @@
         return;
       }
       listEl.innerHTML = state.draftVideos.map((v, idx) => {
-        const rawReady = Boolean(getPlayableMediaUrls(v.id).rawUrl);
+        const rawReady = Boolean(v.rawUrl || getPlayableMediaUrls(v).rawUrl);
+        const cloudMainReady = Boolean(v.mainUrl);
         return `
         <div class="flex items-start gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200/80">
-          <div class="w-12 h-16 rounded overflow-hidden shrink-0 flex items-center justify-center text-[10px] font-bold text-slate-600 bg-slate-200">
+          <div class="w-12 h-16 rounded overflow-hidden shrink-0 flex items-center justify-center text-[10px] font-bold text-slate-600 bg-slate-200 relative">
             ${v.thumbUrl ? `<img src="${v.thumbUrl}" class="w-full h-full object-cover" />` : `#${idx + 1}`}
+            ${cloudMainReady ? `<span class="absolute top-1 left-1 w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-white" title="已传至 Supabase"></span>` : ''}
           </div>
           <div class="flex-1 min-w-0 space-y-1.5">
             <input type="text" value="${escapeHtml(v.name)}" onchange="updateDraftVideo(${idx}, 'name', this.value); autoSetDraftFormat(${idx})" class="w-full text-xs font-medium text-slate-800 bg-transparent border-b border-transparent focus:border-indigo-400 focus:outline-none truncate" />
@@ -1979,7 +1981,6 @@
                 <i data-lucide="upload" class="w-3 h-3"></i> ${rawReady ? '更换原视频' : '上传原视频'}
                 <input type="file" accept="video/*" class="hidden" onchange="handleDraftRawUpload(event, ${idx})" />
               </label>
-              ${rawReady ? (document.getElementById('batchId').value ? `<button type="button" onclick="openBatchDetail('${document.getElementById('batchId').value}', '${v.id}', 'raw')" class="text-emerald-700 font-semibold">查看原视频</button>` : `<span class="text-slate-400">保存批次后可查看</span>`) : ''}
               <label class="inline-flex items-center gap-1 cursor-pointer text-slate-500">
                 <input type="checkbox" ${v.hasRaw ? 'checked' : ''} onchange="updateDraftVideo(${idx}, 'hasRaw', this.checked)" class="rounded border-slate-300 text-indigo-600" /> 含原视频
               </label>
@@ -2030,17 +2031,58 @@
       const files = Array.from(event.target.files || []);
       if (files.length === 0) return;
 
+      const batchId = document.getElementById('batchId').value || `batch-${Date.now()}`;
+      const hasSupabase = Boolean(getSupabaseConfig());
+
       const progressWrap = document.getElementById('zipProgressWrap');
       const progressBar = document.getElementById('zipProgressBar');
       const progressLabel = document.getElementById('zipProgressLabel');
       const statusText = document.getElementById('zipParseStatus');
 
       progressWrap.classList.remove('hidden');
-      progressBar.style.width = '10%';
+      progressBar.style.width = '8%';
       progressLabel.textContent = '正在读取文件并识别人物出镜画面...';
 
       const extractedItems = [];
       let inferredBatchTitle = '';
+
+      const processSingleVideoBlob = async (cleanName, typedBlob, relativePath, index, totalCount) => {
+        const pct = Math.round(((index + 1) / Math.max(1, totalCount)) * 85) + 10;
+        progressBar.style.width = `${pct}%`;
+        progressLabel.textContent = hasSupabase
+          ? `正在解析并上传云端 (${index + 1}/${totalCount})：${cleanName}`
+          : `正在解析 (${index + 1}/${totalCount})：${cleanName}`;
+
+        const info = await inspectVideoBlob(typedBlob);
+        const isRawHint = /raw|原视频|无字幕|clean/i.test(relativePath);
+        const vid = `v-${Date.now()}-${extractedItems.length + 1}`;
+        await persistMediaBlob(vid, 'main', typedBlob);
+
+        let finalThumbUrl = info.thumbUrl;
+        let cloudMainUrl = '';
+
+        if (hasSupabase) {
+          const ext = cleanName.split('.').pop() || 'mp4';
+          const [uploadedVideoUrl, uploadedCoverUrl] = await Promise.all([
+            uploadBlobToSupabaseStorage(typedBlob, `videos/${batchId}/${vid}_main.${ext}`, typedBlob.type || 'video/mp4'),
+            info.thumbBlob ? uploadBlobToSupabaseStorage(info.thumbBlob, `covers/${batchId}/${vid}.jpg`, 'image/jpeg') : Promise.resolve('')
+          ]);
+          if (uploadedVideoUrl) cloudMainUrl = uploadedVideoUrl;
+          if (uploadedCoverUrl) finalThumbUrl = uploadedCoverUrl;
+        }
+
+        extractedItems.push({
+          id: vid,
+          name: cleanName,
+          duration: info.duration,
+          format: inferVideoFormatFromName(cleanName) || (document.getElementById('batchFormat').value !== '口播+对口型' ? document.getElementById('batchFormat').value : ''),
+          hasRaw: isRawHint || document.getElementById('batchHasRaw').checked,
+          reuseCount: 0,
+          thumbColor: pickThumbColor(extractedItems.length),
+          thumbUrl: finalThumbUrl,
+          mainUrl: cloudMainUrl
+        });
+      };
 
       for (const file of files) {
         if (/\.zip$/i.test(file.name)) {
@@ -2062,51 +2104,23 @@
 
             for (let i = 0; i < entries.length; i++) {
               const { relativePath, zipEntry } = entries[i];
-              const pct = Math.round(((i + 1) / Math.max(1, entries.length)) * 85) + 10;
-              progressBar.style.width = `${pct}%`;
               const cleanName = relativePath.split('/').pop();
-              progressLabel.textContent = `正在解析 (${i + 1}/${entries.length})：${cleanName}`;
-
               const rawBytes = await zipEntry.async('blob');
               const typedBlob = new Blob([rawBytes], { type: getMimeByFileName(cleanName) });
-              const info = await inspectVideoBlob(typedBlob);
-              const isRawHint = /raw|原视频|无字幕|clean/i.test(relativePath);
-              const vid = `v-${Date.now()}-${extractedItems.length + 1}`;
-              await persistMediaBlob(vid, 'main', typedBlob);
-
-              extractedItems.push({
-                id: vid,
-                name: cleanName,
-                duration: info.duration,
-                format: inferVideoFormatFromName(cleanName) || (document.getElementById('batchFormat').value !== '口播+对口型' ? document.getElementById('batchFormat').value : ''),
-                hasRaw: isRawHint || document.getElementById('batchHasRaw').checked,
-                reuseCount: 0,
-                thumbColor: pickThumbColor(extractedItems.length),
-                thumbUrl: info.thumbUrl
-              });
+              await processSingleVideoBlob(cleanName, typedBlob, relativePath, i, entries.length);
             }
           } catch (err) {
             statusText.textContent = `ZIP 解析异常：${err.message}`;
           }
         } else if (isValidVideoFileName(file.name)) {
-          const info = await inspectVideoBlob(file);
-          const vid = `v-${Date.now()}-${extractedItems.length + 1}`;
-          await persistMediaBlob(vid, 'main', file);
-          extractedItems.push({
-            id: vid,
-            name: file.name,
-            duration: info.duration,
-            format: inferVideoFormatFromName(file.name) || (document.getElementById('batchFormat').value !== '口播+对口型' ? document.getElementById('batchFormat').value : ''),
-            hasRaw: document.getElementById('batchHasRaw').checked,
-            reuseCount: 0,
-            thumbColor: pickThumbColor(extractedItems.length),
-            thumbUrl: info.thumbUrl
-          });
+          await processSingleVideoBlob(file.name, file, file.name, extractedItems.length, files.length);
         }
       }
 
       progressBar.style.width = '100%';
-      progressLabel.textContent = `解析完成，共提取 ${extractedItems.length} 条上传视频`;
+      progressLabel.textContent = hasSupabase
+        ? `解析并上传云端完成，共 ${extractedItems.length} 条视频`
+        : `解析完成，共提取 ${extractedItems.length} 条上传视频`;
 
       if (extractedItems.length > 0) {
         state.draftVideos = [...state.draftVideos, ...extractedItems];
@@ -2114,7 +2128,9 @@
         if (!titleInput.value.trim() && inferredBatchTitle) {
           titleInput.value = inferredBatchTitle;
         }
-        statusText.textContent = `已识别 ${state.draftVideos.length} 条上传视频并生成人物封面`;
+        statusText.textContent = hasSupabase
+          ? `已提取 ${state.draftVideos.length} 条视频并同步至 Supabase 云存储`
+          : `已识别 ${state.draftVideos.length} 条上传视频并生成人物封面`;
         renderDraftVideoList();
       }
       event.target.value = '';
@@ -2174,7 +2190,7 @@
         videos
       };
 
-      if (id) {
+      if (existingBatch) {
         const idx = state.data.batches.findIndex(b => b.id === id);
         if (idx !== -1) state.data.batches[idx] = payload;
       } else {
@@ -2184,7 +2200,7 @@
       saveWorkspaceData();
       closeBatchModal();
       render();
-      showToast(id ? '批次已更新' : '新批次已保存');
+      showToast(getSupabaseConfig() ? '批次已保存并同步至 Supabase' : '批次已保存');
     }
 
     function deleteBatch(batchId) {
@@ -2198,17 +2214,9 @@
       showToast('已删除该批次');
     }
 
-    function changeBatchReuse(batchId, delta) {
-      const batch = state.data.batches.find(b => b.id === batchId);
-      if (!batch) return;
-      batch.reuseCount = Math.max(0, (Number(batch.reuseCount) || 0) + delta);
-      saveWorkspaceData();
-      render();
-    }
-
     /**
      * =========================================================================
-     * 6. 批次详情播放器与上传视频 / 原视频双轨打包下载
+     * 7. 批次详情播放器与双轨打包下载（优先从 Supabase Storage 获取真实 MP4）
      * =========================================================================
      */
     function openBatchDetail(batchId, videoId = null, sourceMode = 'main') {
@@ -2222,9 +2230,10 @@
       state.activeDetailVideoId = activeVideo ? activeVideo.id : null;
       state.activeDetailSource = sourceMode;
 
-      const media = activeVideo ? getPlayableMediaUrls(activeVideo.id) : { mainUrl: '', rawUrl: '' };
+      const media = activeVideo ? getPlayableMediaUrls(activeVideo) : { mainUrl: '', rawUrl: '' };
       const playingUrl = sourceMode === 'raw' ? media.rawUrl : media.mainUrl;
       const hasDrive = Boolean(batch.driveUrl && batch.driveUrl.trim());
+      const hasRawVideos = Boolean(batch.hasRaw) || videos.some(v => v.hasRaw || Boolean(v.rawUrl) || Boolean(sessionMediaBlobs[`${v.id}::raw`]));
 
       const detailHtml = `
         <div class="px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-white">
@@ -2239,8 +2248,16 @@
 
           <div class="flex flex-wrap items-center gap-2">
             ${!isPublic ? `
-              <button onclick="reExtractBatchPortraits('${batch.id}')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold hover:bg-amber-100 transition cursor-pointer" title="重新扫描视频帧并提取人物出镜封面">
+              <button onclick="reExtractBatchPortraits('${batch.id}')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold hover:bg-amber-100 transition cursor-pointer">
                 <i data-lucide="scan-face" class="w-3.5 h-3.5"></i> 重抽人物封面
+              </button>
+            ` : ''}
+            <button onclick="downloadBatchZip('${batch.id}', 'main')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition cursor-pointer">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> 下载成片 ZIP
+            </button>
+            ${hasRawVideos ? `
+              <button onclick="downloadBatchZip('${batch.id}', 'raw')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold hover:bg-emerald-100 transition cursor-pointer">
+                <i data-lucide="film" class="w-3.5 h-3.5"></i> 下载原视频 ZIP
               </button>
             ` : ''}
             ${hasDrive ? `
@@ -2270,16 +2287,16 @@
 
               <div class="aspect-[9/16] max-h-[380px] mx-auto rounded-2xl overflow-hidden bg-slate-900 border border-slate-800 flex items-center justify-center relative">
                 ${playingUrl ? `
-                  <video src="${playingUrl}" controls autoplay playsinline class="w-full h-full object-contain bg-black"></video>
+                  <video src="${playingUrl}" controls autoplay playsinline crossorigin="anonymous" class="w-full h-full object-contain bg-black"></video>
                 ` : activeVideo ? `
                   <div class="w-full h-full flex flex-col items-center justify-center p-5 text-center relative">
                     ${activeVideo.thumbUrl ? `<img src="${activeVideo.thumbUrl}" class="absolute inset-0 w-full h-full object-cover opacity-40" />` : ''}
                     <div class="relative z-10 space-y-2.5 max-w-[230px]">
-                      <p class="text-xs font-bold text-white">${sourceMode === 'raw' ? '暂未关联本地原视频' : '当前为封面与元数据预览'}</p>
+                      <p class="text-xs font-bold text-white">${sourceMode === 'raw' ? '暂未上传原视频' : '当前为封面与元数据预览'}</p>
                       <div class="flex flex-col gap-1.5 pt-1">
                         <label class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer transition">
                           <i data-lucide="upload" class="w-3.5 h-3.5"></i>
-                          <span>关联本地${sourceMode === 'raw' ? '原视频' : '上传视频'}</span>
+                          <span>上传${sourceMode === 'raw' ? '原视频' : '成片视频'}</span>
                           <input type="file" accept="video/*" class="hidden" onchange="attachSingleVideoFile(event, '${batch.id}', '${activeVideo.id}', '${sourceMode}')" />
                         </label>
                         ${hasDrive ? `
@@ -2302,24 +2319,24 @@
             ` : ''}
           </div>
 
-          <!-- 右侧上传视频逐条明细列表（仅展示上传视频） -->
+          <!-- 右侧上传视频逐条明细列表 -->
           <div class="lg:col-span-7 p-5 bg-white space-y-3">
             <div class="flex items-center justify-between">
               <span class="text-xs font-bold text-slate-800">上传视频明细（${videos.length} 条）</span>
-              <span class="text-[11px] text-slate-400">点击视频可查看封面与详情</span>
+              <span class="text-[11px] text-slate-400">绿点表示已存 Supabase 云端</span>
             </div>
 
             <div class="space-y-2 max-h-[500px] overflow-y-auto pr-1">
               ${videos.map((v, idx) => {
                 const isSelected = activeVideo && v.id === activeVideo.id;
-                const vMedia = getPlayableMediaUrls(v.id);
+                const vMedia = getPlayableMediaUrls(v);
                 return `
                   <div class="p-3 rounded-xl border transition ${isSelected ? 'border-indigo-400 bg-indigo-50/40' : 'border-slate-200 hover:border-slate-300 bg-white'}">
                     <div class="flex items-center justify-between gap-3">
                       <div onclick="openBatchDetail('${batch.id}', '${v.id}', 'main')" class="flex items-center gap-3 min-w-0 flex-1 cursor-pointer">
                         <div class="w-10 h-14 rounded-lg overflow-hidden shrink-0 flex items-center justify-center text-xs font-bold text-slate-600 relative" style="background-color: ${v.thumbColor || pickThumbColor(idx)}">
                           ${v.thumbUrl ? `<img src="${v.thumbUrl}" class="w-full h-full object-cover" />` : `#${idx + 1}`}
-                          ${vMedia.mainUrl ? `<span class="absolute bottom-0.5 right-0.5 w-2 h-2 rounded-full bg-indigo-600 ring-1 ring-white"></span>` : ''}
+                          ${v.mainUrl ? `<span class="absolute bottom-0.5 right-0.5 w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-white" title="已存云端"></span>` : (vMedia.mainUrl ? `<span class="absolute bottom-0.5 right-0.5 w-2 h-2 rounded-full bg-indigo-600 ring-1 ring-white"></span>` : '')}
                         </div>
                         <div class="min-w-0">
                           <div class="flex items-center gap-1.5">
@@ -2328,7 +2345,7 @@
                           </div>
                           <div class="mt-1 flex flex-wrap items-center gap-1.5">
                             ${!isPublic ? `<select onclick="event.stopPropagation()" onchange="updateVideoFormat('${batch.id}', '${v.id}', this.value)" class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border-0"><option value="" ${!v.format ? 'selected' : ''}>待选择形式</option><option value="口播" ${v.format === '口播' ? 'selected' : ''}>口播</option><option value="对口型" ${v.format === '对口型' ? 'selected' : ''}>对口型</option></select>` : (v.format ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">${escapeHtml(v.format)}</span>` : '')}
-                            ${v.rawFileName ? `<span class="text-[10px] text-emerald-700">已关联原视频</span>` : ''}
+                            ${(v.rawUrl || v.rawFileName) ? `<span class="text-[10px] text-emerald-700">已关联原视频</span>` : ''}
                           </div>
                           ${!isPublic ? `
                             <input type="text" value="${escapeHtml(v.note || '')}" placeholder="添加单条备注或专属文案..." onchange="updateVideoCaption('${batch.id}', '${v.id}', this.value)" onclick="event.stopPropagation()" class="mt-1.5 w-full text-xs text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-2 py-1 focus:outline-none focus:border-indigo-400" />
@@ -2362,12 +2379,33 @@
 
       const batch = state.data.batches.find(b => b.id === batchId);
       const vid = batch && (batch.videos || []).find(v => v.id === videoId);
+      const hasSupabase = Boolean(getSupabaseConfig());
+
       if (vid && slot === 'main') {
         const info = await inspectVideoBlob(file);
         vid.duration = info.duration;
-        if (info.thumbUrl) vid.thumbUrl = info.thumbUrl;
+        if (hasSupabase) {
+          showToast('正在上传成片视频与封面到 Supabase...');
+          const ext = (file.name || '').split('.').pop() || 'mp4';
+          const [cloudMain, cloudCover] = await Promise.all([
+            uploadBlobToSupabaseStorage(file, `videos/${batchId}/${videoId}_main.${ext}`, file.type || 'video/mp4'),
+            info.thumbBlob ? uploadBlobToSupabaseStorage(info.thumbBlob, `covers/${batchId}/${videoId}.jpg`, 'image/jpeg') : Promise.resolve('')
+          ]);
+          if (cloudMain) vid.mainUrl = cloudMain;
+          if (cloudCover) vid.thumbUrl = cloudCover;
+          else if (info.thumbUrl) vid.thumbUrl = info.thumbUrl;
+        } else if (info.thumbUrl) {
+          vid.thumbUrl = info.thumbUrl;
+        }
       }
+
       if (vid && slot === 'raw') {
+        if (hasSupabase) {
+          showToast('正在上传原视频到 Supabase...');
+          const ext = (file.name || '').split('.').pop() || 'mp4';
+          const cloudRaw = await uploadBlobToSupabaseStorage(file, `videos/${batchId}/${videoId}_raw.${ext}`, file.type || 'video/mp4');
+          if (cloudRaw) vid.rawUrl = cloudRaw;
+        }
         vid.hasRaw = true;
         vid.rawFileName = file.name;
         batch.hasRaw = true;
@@ -2376,7 +2414,7 @@
       saveWorkspaceData();
       render();
       openBatchDetail(batchId, videoId, slot);
-      showToast(slot === 'raw' ? '原视频已关联' : '上传视频已关联');
+      showToast(hasSupabase ? '视频已上传并同步至 Supabase' : (slot === 'raw' ? '原视频已关联' : '上传视频已关联'));
     }
 
     function updateVideoFormat(batchId, videoId, format) {
@@ -2401,19 +2439,8 @@
       }
     }
 
-    function changeSingleVideoReuse(batchId, videoId, delta) {
-      const batch = state.data.batches.find(b => b.id === batchId);
-      const vid = batch && (batch.videos || []).find(v => v.id === videoId);
-      if (!vid) return;
-      vid.reuseCount = Math.max(0, (Number(vid.reuseCount) || 0) + delta);
-      batch.reuseCount = Math.max(0, (Number(batch.reuseCount) || 0) + delta);
-      saveWorkspaceData();
-      render();
-      openBatchDetail(batchId, videoId, state.activeDetailSource);
-    }
-
     /**
-     * 双轨打包下载：packageType = 'main'（仅上传成片 ZIP） | 'raw'（仅原视频 ZIP）
+     * 双轨打包下载：优先拉取 Supabase Storage 云端视频或本机缓存 Blob 打包成真实 ZIP
      */
     async function downloadBatchZip(batchId, packageType = 'main') {
       const batch = state.data.batches.find(b => b.id === batchId);
@@ -2429,10 +2456,13 @@
         `归属产品：${batch.product || batch.appName || ''} | 地区：${batch.region || ''} | 形式：${batch.format || batch.videoFormat || ''}`,
         `打包类型：${isRawPack ? '干净原视频包 (RAW)' : '上传成片包 (MAIN)'}`,
         batch.driveUrl ? `网盘整包直链：${batch.driveUrl}` : '',
-        '', '【本批统一文案】', batch.caption ?? batch.batchCaption ?? '（无）', '', '【视频清单】'
+        '', '【原语言文案】', batch.captionOriginal ?? batch.caption ?? batch.batchCaption ?? '（无）',
+        '', '【中文翻译】', batch.captionZh ?? '（无）', '', '【视频清单】'
       ].filter(Boolean);
+
       let packedVideoCount = 0;
       const failures = [];
+      showToast('正在拉取云端视频并打包 ZIP，请稍候...');
 
       for (let idx = 0; idx < (batch.videos || []).length; idx++) {
         const v = batch.videos[idx];
@@ -2442,7 +2472,7 @@
         const key = `${v.id}::${isRawPack ? 'raw' : 'main'}`;
         let blob = sessionMediaBlobs[key] || null;
         const url = isRawPack ? (v.rawUrl || '') : (v.mainUrl || '');
-        // 有可访问的文件直链时尝试抓取实际视频；仅有缩略图不算视频文件。
+
         if (!blob && url) {
           try {
             const response = await fetch(url);
@@ -2457,16 +2487,14 @@
           rootFolder.file(`${prefix}_${fileName}`, blob);
           packedVideoCount++;
         } else {
-          failures.push(`${fileName}：没有可用的实际视频文件（台账中的 mainUrl/rawUrl 为空，或尚未在本设备关联视频）`);
+          failures.push(`${fileName}：尚未上传视频实体文件`);
         }
       }
 
       if (!packedVideoCount) {
-        const message = isRawPack
-          ? '没有找到可打包的原视频文件。请先在详情中逐条关联原视频，或提供原视频直链。'
-          : '没有找到可打包的成片文件。请先上传 ZIP/视频文件，或在详情中逐条关联视频。当前 JSON 台账只有封面图和元数据，不能还原出原始视频。';
-        showToast(message);
-        console.warn('ZIP 未生成：', failures);
+        showToast(isRawPack
+          ? '没有找到可打包的原视频文件，请先上传原视频到 Supabase'
+          : '没有找到可打包的成片文件，请先上传 ZIP 视频或点击「迁移本地数据上云」');
         return;
       }
 
@@ -2476,7 +2504,6 @@
 
       try {
         const blob = await zip.generateAsync({ type: 'blob' });
-        if (!blob || !blob.size) throw new Error('生成的 ZIP 文件为空');
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -2485,7 +2512,7 @@
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
-        showToast(`ZIP 已生成：实际包含 ${packedVideoCount} 条视频${failures.length ? `，另有 ${failures.length} 条未能打包` : ''}`);
+        showToast(`ZIP 已生成：实际包含 ${packedVideoCount} 条视频${failures.length ? `，另有 ${failures.length} 条未上传` : ''}`);
       } catch (err) {
         console.error('ZIP 生成失败:', err);
         showToast(`ZIP 生成失败：${err.message}`);
@@ -2494,7 +2521,7 @@
 
     /**
      * =========================================================================
-     * 7. 中介档案与 JSON 台账导入/导出
+     * 8. 中介档案与 JSON 台账导入/导出
      * =========================================================================
      */
     function openAgencyModal(agencyId = null) {
@@ -2571,7 +2598,6 @@
         try {
           const importedData = preserveLedgerSchema(JSON.parse(reader.result));
           state.data = importedData;
-          // 导入数据先完整落盘，避免刷新时 IndexedDB 写入尚未完成。
           saveWorkspaceData();
           await workspacePersistQueue;
           render();
@@ -2637,8 +2663,7 @@
     window.addEventListener('load', safeRenderIcons);
 
     window.addEventListener('DOMContentLoaded', async () => {
-      updateGithubSyncBadge();
-      // 必须先从 IndexedDB 恢复完整台账和视频 Blob，再渲染页面，避免首屏空白/旧数据覆盖。
+      updateSupabaseBadge();
       const idbData = await restoreWorkspaceStateFromIdb();
       if (idbData && Array.isArray(idbData.batches) && idbData.batches.length) {
         state.data = preserveLedgerSchema(idbData);
@@ -2647,7 +2672,13 @@
       setMode(state.data.mode || 'edit', true);
       syncFilterUI();
       render();
-      await loadRemotePublishedDataOnBoot();
+
+      const loadedCloud = await bootFromSupabase();
+      if (loadedCloud) {
+        setMode(state.data.mode || 'edit', true);
+        syncFilterUI();
+        render();
+      }
     });
   </script>
 </body>
