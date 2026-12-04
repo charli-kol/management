@@ -1062,10 +1062,11 @@
       );
 
       if (idbData && Array.isArray(idbData.batches) && idbData.batches.length > 0) {
+        const normalizedIdb = normalizeImportedWorkspaceData(idbData, state.data);
         state.data = {
-          mode: isOperator ? (idbData.mode || 'edit') : (idbData.mode || 'edit'),
-          batches: idbData.batches,
-          agencies: Array.isArray(idbData.agencies) ? idbData.agencies : state.data.agencies
+          mode: isOperator ? (normalizedIdb.mode || 'edit') : (normalizedIdb.mode || 'edit'),
+          batches: normalizedIdb.batches,
+          agencies: normalizedIdb.agencies
         };
         lastSyncedContentSignature = JSON.stringify({
           batches: state.data.batches,
@@ -1076,10 +1077,17 @@
       }
 
       if (hasLocalCustomData) {
+        const normalizedLocal = normalizeImportedWorkspaceData(state.data, state.data);
+        state.data = {
+          ...state.data,
+          batches: normalizedLocal.batches,
+          agencies: normalizedLocal.agencies
+        };
         lastSyncedContentSignature = JSON.stringify({
           batches: state.data.batches,
           agencies: state.data.agencies
         });
+        render();
         return;
       }
 
@@ -1088,13 +1096,14 @@
         const res = await fetch(`./data.json?t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) return;
         const json = await res.json();
-        const remoteData = json && json.data && Array.isArray(json.data.batches) ? json.data : (Array.isArray(json.batches) ? json : null);
-        if (!remoteData || !remoteData.batches.length) return;
+        const rawRemote = json && json.data && Array.isArray(json.data.batches) ? json.data : (Array.isArray(json.batches) ? json : null);
+        if (!rawRemote || !rawRemote.batches.length) return;
+        const remoteData = normalizeImportedWorkspaceData(rawRemote, state.data);
 
         state.data = {
           mode: isOperator ? 'edit' : 'public',
           batches: remoteData.batches,
-          agencies: Array.isArray(remoteData.agencies) ? remoteData.agencies : state.data.agencies
+          agencies: remoteData.agencies
         };
         lastSyncedContentSignature = JSON.stringify({
           batches: state.data.batches,
@@ -2401,6 +2410,99 @@
       document.getElementById('importLedgerInput').click();
     }
 
+    /**
+     * 兼容不同字段命名的台账 JSON，确保产品名、地区、形式、分类与视频字段不丢失
+     */
+    function normalizeProductName(rawProduct, titleText = '') {
+      const knownProducts = ['Habi', 'Higo', 'Funup', 'Nivi', 'Layla'];
+      const candidate = String(rawProduct || '').trim();
+      if (candidate) {
+        const matched = knownProducts.find(p => p.toLowerCase() === candidate.toLowerCase());
+        return matched || candidate;
+      }
+      const inTitle = knownProducts.find(p => new RegExp(`\\b${p}\\b`, 'i').test(titleText));
+      return inTitle || 'Habi';
+    }
+
+    function normalizeRegionCode(rawRegion, titleText = '') {
+      const candidate = String(rawRegion || '').trim().toUpperCase();
+      if (['AR', 'TR', 'ES'].includes(candidate)) return candidate;
+      const match = String(titleText || '').toUpperCase().match(/\b(AR|TR|ES)\b/);
+      return match ? match[1] : 'AR';
+    }
+
+    function normalizeFormatName(rawFormat, titleText = '') {
+      const candidate = String(rawFormat || '').trim();
+      if (candidate.includes('对口型') || /lip/i.test(candidate)) return '对口型';
+      if (candidate.includes('口播') || /oral|voice/i.test(candidate)) return '口播';
+      if (titleText.includes('对口型')) return '对口型';
+      return '口播';
+    }
+
+    function normalizeImportedWorkspaceData(rawContainer, fallbackData) {
+      const source = rawContainer && rawContainer.data && Array.isArray(rawContainer.data.batches)
+        ? rawContainer.data
+        : rawContainer;
+
+      const rawBatches = Array.isArray(source && source.batches)
+        ? source.batches
+        : (Array.isArray(source && source.items) ? source.items : []);
+
+      const normalizedBatches = rawBatches.map((b, bIdx) => {
+        const title = String(b.title || b.name || b.batchTitle || `批次_${bIdx + 1}`).trim();
+        const rawProd = b.product ?? b.productName ?? b.app ?? b.appName ?? b.product_name ?? '';
+        const rawReg = b.region ?? b.area ?? b.country ?? b.regionCode ?? '';
+        const rawFmt = b.format ?? b.videoType ?? b.type ?? '';
+        const rawCat = b.category ?? b.tab ?? b.group ?? '';
+
+        const category = (String(rawCat).toLowerCase() === 'reedit' || String(rawCat).includes('二剪'))
+          ? 'reedit'
+          : 'kol';
+
+        const videos = Array.isArray(b.videos)
+          ? b.videos.map((v, vIdx) => ({
+              id: v.id || `v-${b.id || bIdx}-${vIdx + 1}`,
+              name: v.name || v.fileName || `视频_${vIdx + 1}.mp4`,
+              duration: v.duration || '00:15',
+              hasRaw: Boolean(v.hasRaw ?? b.hasRaw),
+              reuseCount: Number(v.reuseCount) || 0,
+              thumbColor: v.thumbColor || pickThumbColor(vIdx),
+              thumbUrl: v.thumbUrl || v.cover || v.poster || '',
+              note: v.note || v.caption || ''
+            }))
+          : [];
+
+        return {
+          ...b,
+          id: b.id || `batch-${Date.now()}-${bIdx + 1}`,
+          category,
+          product: normalizeProductName(rawProd, title),
+          region: normalizeRegionCode(rawReg, title),
+          format: normalizeFormatName(rawFmt, title),
+          title,
+          agency: b.agency || b.supplier || b.vendor || '',
+          cost: Number(b.cost ?? b.price ?? 0) || 0,
+          date: b.date || b.createdAt || '',
+          reuseCount: Number(b.reuseCount) || 0,
+          hasRaw: b.hasRaw !== undefined ? Boolean(b.hasRaw) : true,
+          driveUrl: b.driveUrl || b.drive_url || b.netdiskUrl || b.url || '',
+          caption: b.caption || b.script || b.copy || '',
+          notes: b.notes || b.remark || '',
+          videos
+        };
+      });
+
+      const normalizedAgencies = Array.isArray(source && source.agencies)
+        ? source.agencies
+        : (fallbackData && Array.isArray(fallbackData.agencies) ? fallbackData.agencies : []);
+
+      return {
+        mode: (source && source.mode) || (fallbackData && fallbackData.mode) || 'edit',
+        batches: normalizedBatches,
+        agencies: normalizedAgencies
+      };
+    }
+
     function handleImportLedgerFile(event) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
@@ -2408,19 +2510,21 @@
       reader.onload = () => {
         try {
           const parsed = JSON.parse(reader.result);
-          const importedData = parsed && parsed.data && Array.isArray(parsed.data.batches)
-            ? parsed.data
-            : (parsed && Array.isArray(parsed.batches) ? parsed : null);
+          const hasBatchArray = Boolean(
+            (parsed && parsed.data && (Array.isArray(parsed.data.batches) || Array.isArray(parsed.data.items))) ||
+            (parsed && (Array.isArray(parsed.batches) || Array.isArray(parsed.items)))
+          );
 
-          if (!importedData) {
+          if (!hasBatchArray) {
             showToast('台账文件格式不正确');
             return;
           }
 
+          const importedData = normalizeImportedWorkspaceData(parsed, state.data);
           state.data = {
             mode: importedData.mode || state.data.mode || 'edit',
             batches: importedData.batches,
-            agencies: Array.isArray(importedData.agencies) ? importedData.agencies : state.data.agencies
+            agencies: importedData.agencies
           };
           saveWorkspaceData();
           render();
