@@ -568,6 +568,7 @@
     const GITHUB_CFG_KEY = 'kol_github_sync_cfg_v1';
     const IDB_NAME = 'KolWorkspaceMediaDB';
     const IDB_STORE = 'videoBlobs';
+    const IDB_STATE_STORE = 'workspaceState';
 
     const sessionMediaMap = new Map();
     const expandedBatches = new Set();
@@ -722,14 +723,17 @@
     window.state = state;
 
     function saveWorkspaceData() {
+      // 1. 优先写入容量不受 5MB 限制的 IndexedDB（永久保存完整台账与全部人物预览图）
+      persistWorkspaceStateToIdb(state.data);
+
+      // 2. 同步写入 localStorage 作为快速首屏备份（若超过 5MB 则自动压缩缩略图防报错）
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
       } catch (err) {
-        console.warn('localStorage 保存超限，尝试精简过大缩略图:', err);
         try {
           const slim = JSON.parse(JSON.stringify(state.data));
           slim.batches.forEach(b => (b.videos || []).forEach(v => {
-            if (v.thumbUrl && v.thumbUrl.length > 18000) v.thumbUrl = '';
+            if (v.thumbUrl && v.thumbUrl.length > 6000) v.thumbUrl = '';
           }));
           localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
         } catch (_) {}
@@ -928,20 +932,35 @@
     }
 
     /**
-     * 页面打开或刷新时，自动拉取同源 ./data.json（同事免登录免导入直接看最新预览图与网盘直链）
+     * 页面打开或刷新时，优先从 IndexedDB 恢复完整台账（避免 localStorage 5MB 上限导致丢失），
+     * 仅在本地完全无用户数据时才拉取同源 ./data.json
      */
     async function loadRemotePublishedDataOnBoot() {
       const cfg = getGithubSyncConfig();
       const hasOwnerToken = Boolean(cfg && cfg.token);
-      const localRaw = localStorage.getItem(STORAGE_KEY);
-      const hasLocalUserData = Boolean(localRaw && localRaw.length > 50);
 
-      // 若当前访问者是操作者本人且本地已有数据，优先保留本地编辑态并后台校验
-      if (hasOwnerToken && hasLocalUserData) {
+      // 1. 先尝试从 IndexedDB 恢复完整本地数据（包含所有高清人物缩略图）
+      const idbSaved = await loadWorkspaceStateFromIdb();
+      if (idbSaved && Array.isArray(idbSaved.batches) && idbSaved.batches.length > 0) {
+        state.data = {
+          mode: idbSaved.mode === 'public' ? 'public' : 'edit',
+          batches: idbSaved.batches,
+          agencies: Array.isArray(idbSaved.agencies) ? idbSaved.agencies : state.data.agencies
+        };
+        setMode(state.data.mode);
+        render();
         updateGithubSyncBadge();
         return;
       }
 
+      // 2. 若 localStorage 已有用户修改过的数据，也不被远程覆盖
+      const localRaw = localStorage.getItem(STORAGE_KEY);
+      if (localRaw && localRaw.length > 50) {
+        updateGithubSyncBadge();
+        return;
+      }
+
+      // 3. 首次访问（如同事打开网址），从仓库 data.json 加载公开台账
       try {
         const res = await fetch(`./data.json?t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) return;
@@ -953,6 +972,7 @@
             batches: incoming.batches,
             agencies: Array.isArray(incoming.agencies) ? incoming.agencies : state.data.agencies
           };
+          persistWorkspaceStateToIdb(state.data);
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
           } catch (_) {}
@@ -960,9 +980,7 @@
           render();
           updateGithubSyncBadge('已加载最新台账', 'ok');
         }
-      } catch (_) {
-        // 本地双击打开 file:// 或仓库尚未生成 data.json 时静默跳过
-      }
+      } catch (_) {}
     }
 
     function getStorageConfig() {
@@ -997,16 +1015,45 @@
     function openMediaIdb() {
       return new Promise((resolve, reject) => {
         if (!window.indexedDB) return reject(new Error('No IndexedDB'));
-        const req = indexedDB.open(IDB_NAME, 1);
+        const req = indexedDB.open(IDB_NAME, 2);
         req.onupgradeneeded = () => {
           const db = req.result;
           if (!db.objectStoreNames.contains(IDB_STORE)) {
             db.createObjectStore(IDB_STORE);
           }
+          if (!db.objectStoreNames.contains(IDB_STATE_STORE)) {
+            db.createObjectStore(IDB_STATE_STORE);
+          }
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
       });
+    }
+
+    async function persistWorkspaceStateToIdb(dataObj) {
+      try {
+        const db = await openMediaIdb();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STATE_STORE, 'readwrite');
+          tx.objectStore(IDB_STATE_STORE).put(JSON.parse(JSON.stringify(dataObj)), 'latest_workspace');
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (_) {}
+    }
+
+    async function loadWorkspaceStateFromIdb() {
+      try {
+        const db = await openMediaIdb();
+        return await new Promise((resolve) => {
+          const tx = db.transaction(IDB_STATE_STORE, 'readonly');
+          const req = tx.objectStore(IDB_STATE_STORE).get('latest_workspace');
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        });
+      } catch (_) {
+        return null;
+      }
     }
 
     async function persistMediaBlob(videoId, track, blob) {
