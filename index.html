@@ -713,14 +713,8 @@
     async function persistWorkspaceStateToIdb(dataObj) {
       try {
         const db = await openMediaDb();
-        await new Promise((resolve, reject) => {
-          const tx = db.transaction(IDB_STATE_STORE, 'readwrite');
-          const store = tx.objectStore(IDB_STATE_STORE);
-          const req = store.put(JSON.parse(JSON.stringify(dataObj)), 'currentWorkspace');
-          req.onsuccess = () => resolve();
-          req.onerror = () => reject(req.error);
-          tx.onabort = () => reject(tx.error || new Error('IndexedDB 事务中止'));
-        });
+        const tx = db.transaction(IDB_STATE_STORE, 'readwrite');
+        tx.objectStore(IDB_STATE_STORE).put(JSON.parse(JSON.stringify(dataObj)), 'currentWorkspace');
       } catch (err) {
         console.warn('IndexedDB 写入台账快照失败:', err);
       }
@@ -752,8 +746,14 @@
         const db = await openMediaDb();
         const tx = db.transaction(IDB_STORE, 'readwrite');
         tx.objectStore(IDB_STORE).put(blob, key);
+        await new Promise((resolve, reject) => {
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error || new Error('视频保存中断'));
+        });
       } catch (err) {
         console.warn('IndexedDB 缓存视频跳过:', err);
+        showToast('视频文件未能持久化，请检查浏览器存储空间');
       }
     }
 
@@ -779,23 +779,28 @@
     async function hydrateMediaFromIndexedDb() {
       try {
         const db = await openMediaDb();
-        const tx = db.transaction(IDB_STORE, 'readonly');
-        const store = tx.objectStore(IDB_STORE);
-        const keysReq = store.getAllKeys();
-        keysReq.onsuccess = () => {
-          const keys = keysReq.result || [];
-          keys.forEach(key => {
-            const getReq = store.get(key);
-            getReq.onsuccess = () => {
-              const blob = getReq.result;
-              if (blob instanceof Blob && !sessionMediaBlobs[key]) {
-                sessionMediaBlobs[key] = blob;
-                sessionMediaUrls[key] = URL.createObjectURL(blob);
-              }
-            };
+        const keys = await new Promise((resolve, reject) => {
+          const tx = db.transaction(IDB_STORE, 'readonly');
+          const req = tx.objectStore(IDB_STORE).getAllKeys();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => reject(req.error);
+        });
+        await Promise.all(keys.map(async key => {
+          if (sessionMediaBlobs[key]) return;
+          const blob = await new Promise((resolve, reject) => {
+            const tx = db.transaction(IDB_STORE, 'readonly');
+            const req = tx.objectStore(IDB_STORE).get(key);
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
           });
-        };
-      } catch (_) {}
+          if (blob instanceof Blob) {
+            sessionMediaBlobs[key] = blob;
+            sessionMediaUrls[key] = URL.createObjectURL(blob);
+          }
+        }));
+      } catch (err) {
+        console.warn('恢复本地视频失败:', err);
+      }
     }
 
     function getPlayableMediaUrls(videoId) {
@@ -805,46 +810,84 @@
       };
     }
 
+
+    // 将 2026-12-03 台账字段映射到当前页面字段；原始字段全部保留，不覆盖、不丢弃。
+    function preserveLedgerSchema(data) {
+      const source = data && data.data && Array.isArray(data.data.batches) ? data.data : data;
+      if (!source || !Array.isArray(source.batches)) throw new Error('台账文件格式不正确');
+      const batches = source.batches.map(b => {
+        const videos = (Array.isArray(b.videos) ? b.videos : []).map(v => ({
+          ...v,
+          name: v.name ?? v.fileName ?? '',
+          duration: v.duration ?? v.durationSec ?? '',
+          note: v.note ?? v.caption ?? '',
+          format: v.format ?? v.videoFormat ?? b.videoFormat ?? b.format ?? '',
+          mainUrl: v.mainUrl ?? '',
+          rawUrl: v.rawUrl ?? ''
+        }));
+        return {
+          ...b,
+          product: b.product ?? b.appName ?? '',
+          format: b.format ?? b.videoFormat ?? '',
+          title: b.title ?? b.batchName ?? '',
+          agency: b.agency ?? b.agencyName ?? '',
+          cost: b.cost ?? b.costUsd ?? 0,
+          date: b.date ?? b.producedDate ?? '',
+          caption: b.caption ?? b.batchCaption ?? '',
+          videos
+        };
+      });
+      return {
+        ...source,
+        mode: source.mode || 'edit',
+        batches,
+        agencies: Array.isArray(source.agencies) ? source.agencies : []
+      };
+    }
+
     function loadWorkspaceData() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return JSON.parse(JSON.stringify(DEFAULT_DATA));
         const parsed = JSON.parse(raw);
-        if (!parsed || !Array.isArray(parsed.batches)) {
-          return JSON.parse(JSON.stringify(DEFAULT_DATA));
-        }
-        return {
-          mode: parsed.mode || 'edit',
-          batches: parsed.batches,
-          agencies: Array.isArray(parsed.agencies) ? parsed.agencies : DEFAULT_DATA.agencies
-        };
+        if (!parsed || !Array.isArray(parsed.batches)) return JSON.parse(JSON.stringify(DEFAULT_DATA));
+        return preserveLedgerSchema(parsed);
       } catch (e) {
+        console.warn('读取本地台账失败，等待 IndexedDB 恢复:', e);
         return JSON.parse(JSON.stringify(DEFAULT_DATA));
       }
     }
 
+    let workspacePersistQueue = Promise.resolve();
     function saveWorkspaceData(skipGithubPush = false) {
-      // 1. 优先完整写入容量不受 5MB 限制的 IndexedDB（保留全部台账与所有人物预览图）
-      persistWorkspaceStateToIdb(state.data);
-
-      // 2. 同步写入 localStorage 作为快速首屏备份；若超过 5MB 配额则仅清理非关键长文本，尽量保留预览图
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
-      } catch (err) {
+      // IndexedDB 保存完整原始数据（localStorage 仅保存轻量备份，避免 5MB 限制）
+      const snapshot = JSON.stringify(state.data);
+      workspacePersistQueue = workspacePersistQueue.then(async () => {
         try {
-          const slim = JSON.parse(JSON.stringify(state.data));
-          slim.batches.forEach(b => {
-            if (b.notes && b.notes.length > 200) b.notes = b.notes.slice(0, 200);
+          const db = await openMediaDb();
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(IDB_STATE_STORE, 'readwrite');
+            tx.objectStore(IDB_STATE_STORE).put(JSON.parse(snapshot), 'currentWorkspace');
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error || new Error('IndexedDB 保存中断'));
           });
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
-        } catch (_) {}
+        } catch (err) {
+          console.error('完整台账保存失败:', err);
+          showToast('本地完整保存失败，请检查浏览器存储空间');
+        }
+      });
+      try {
+        const slim = JSON.parse(snapshot);
+        slim.batches.forEach(b => (b.videos || []).forEach(v => {
+          if (v.thumbUrl && v.thumbUrl.length > 6000) v.thumbUrl = '';
+        }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
+      } catch (err) {
+        console.warn('轻量备份写入失败，完整数据仍由 IndexedDB 保存:', err);
       }
-      if (typeof window.__syncWorkspaceToCloud === 'function') {
-        window.__syncWorkspaceToCloud(state.data);
-      }
-      if (!skipGithubPush) {
-        scheduleGithubAutoPush();
-      }
+      if (typeof window.__syncWorkspaceToCloud === 'function') window.__syncWorkspaceToCloud(state.data);
+      if (!skipGithubPush) scheduleGithubAutoPush();
     }
 
     /**
@@ -1060,7 +1103,7 @@
       const cfg = getGithubSyncConfig();
       const isOperator = Boolean(cfg && cfg.token);
 
-      // 1. 先完整等待大容量 IndexedDB 恢复带预览图的台账
+      // 1. 先检查大容量 IndexedDB 中是否已有本机上传保存的完整台账
       const idbData = await restoreWorkspaceStateFromIdb();
       const hasLocalCustomData = Boolean(
         (idbData && Array.isArray(idbData.batches) && idbData.batches.length > 0) ||
@@ -1068,11 +1111,10 @@
       );
 
       if (idbData && Array.isArray(idbData.batches) && idbData.batches.length > 0) {
-        const normalizedIdb = normalizeImportedWorkspaceData(idbData, state.data);
         state.data = {
-          mode: isOperator ? (normalizedIdb.mode || 'edit') : (normalizedIdb.mode || 'edit'),
-          batches: normalizedIdb.batches,
-          agencies: normalizedIdb.agencies
+          mode: isOperator ? (idbData.mode || 'edit') : (idbData.mode || 'edit'),
+          batches: idbData.batches,
+          agencies: Array.isArray(idbData.agencies) ? idbData.agencies : state.data.agencies
         };
         lastSyncedContentSignature = JSON.stringify({
           batches: state.data.batches,
@@ -1083,17 +1125,10 @@
       }
 
       if (hasLocalCustomData) {
-        const normalizedLocal = normalizeImportedWorkspaceData(state.data, state.data);
-        state.data = {
-          ...state.data,
-          batches: normalizedLocal.batches,
-          agencies: normalizedLocal.agencies
-        };
         lastSyncedContentSignature = JSON.stringify({
           batches: state.data.batches,
           agencies: state.data.agencies
         });
-        render();
         return;
       }
 
@@ -1102,20 +1137,19 @@
         const res = await fetch(`./data.json?t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) return;
         const json = await res.json();
-        const rawRemote = json && json.data && Array.isArray(json.data.batches) ? json.data : (Array.isArray(json.batches) ? json : null);
-        if (!rawRemote || !rawRemote.batches.length) return;
-        const remoteData = normalizeImportedWorkspaceData(rawRemote, state.data);
+        const remoteData = json && json.data && Array.isArray(json.data.batches) ? json.data : (Array.isArray(json.batches) ? json : null);
+        if (!remoteData || !remoteData.batches.length) return;
 
         state.data = {
           mode: isOperator ? 'edit' : 'public',
           batches: remoteData.batches,
-          agencies: remoteData.agencies
+          agencies: Array.isArray(remoteData.agencies) ? remoteData.agencies : state.data.agencies
         };
         lastSyncedContentSignature = JSON.stringify({
           batches: state.data.batches,
           agencies: state.data.agencies
         });
-        await persistWorkspaceStateToIdb(state.data);
+        persistWorkspaceStateToIdb(state.data);
         setMode(state.data.mode, true);
         render();
       } catch (_) {
@@ -1678,11 +1712,7 @@
                             <span class="text-xs font-extrabold text-slate-700/70">#${String(idx + 1).padStart(2, '0')}</span>
                           </div>
                         `}
-                        <div class="absolute inset-0 bg-slate-900/15 group-hover:bg-slate-900/35 transition flex items-center justify-center">
-                          <div class="w-7 h-7 rounded-full ${hasPlayable ? 'bg-indigo-600 text-white' : 'bg-white/90 text-slate-900'} flex items-center justify-center shadow-sm group-hover:scale-110 transition">
-                            <i data-lucide="play" class="w-3 h-3 fill-current ml-0.5"></i>
-                          </div>
-                        </div>
+                        <div class="absolute inset-0 bg-transparent group-hover:bg-slate-900/10 transition pointer-events-none"></div>
                         <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-slate-900/75 text-white text-[10px] font-medium">
                           ${escapeHtml(v.duration || '00:15')}
                         </span>
@@ -2020,7 +2050,9 @@
         thumbUrl: ''
       }];
 
+      const existingBatch = id ? state.data.batches.find(b => b.id === id) : null;
       const payload = {
+        ...(existingBatch || {}),
         id: id || `batch-${Date.now()}`,
         category,
         product,
@@ -2282,66 +2314,77 @@
     async function downloadBatchZip(batchId, packageType = 'main') {
       const batch = state.data.batches.find(b => b.id === batchId);
       if (!batch) return;
-
-      if (!window.JSZip) {
-        showToast('打包组件加载中，请稍后再试');
-        return;
-      }
+      if (!window.JSZip) { showToast('打包组件加载中，请稍后再试'); return; }
 
       const isRawPack = packageType === 'raw';
       const zip = new JSZip();
       const folderName = `${batch.title || 'batch'}_${isRawPack ? '原视频包' : '成片包'}`;
       const rootFolder = zip.folder(folderName);
-
       const manifestLines = [
-        `批次名称：${batch.title}`,
-        `归属产品：${batch.product} | 地区：${batch.region} | 形式：${batch.format}`,
+        `批次名称：${batch.title || batch.batchName || ''}`,
+        `归属产品：${batch.product || batch.appName || ''} | 地区：${batch.region || ''} | 形式：${batch.format || batch.videoFormat || ''}`,
         `打包类型：${isRawPack ? '干净原视频包 (RAW)' : '上传成片包 (MAIN)'}`,
         batch.driveUrl ? `网盘整包直链：${batch.driveUrl}` : '',
-        '',
-        '【本批统一文案】',
-        batch.caption || '（无）',
-        '',
-        '【视频清单】'
+        '', '【本批统一文案】', batch.caption ?? batch.batchCaption ?? '（无）', '', '【视频清单】'
       ].filter(Boolean);
-
       let packedVideoCount = 0;
+      const failures = [];
 
-      (batch.videos || []).forEach((v, idx) => {
+      for (let idx = 0; idx < (batch.videos || []).length; idx++) {
+        const v = batch.videos[idx];
         const prefix = String(idx + 1).padStart(2, '0');
-        manifestLines.push(`${prefix}. ${v.name} (${v.duration || '00:15'})${v.note ? ` - ${v.note}` : ''}`);
-
-        if (isRawPack) {
-          const rawBlob = sessionMediaBlobs[`${v.id}::raw`];
-          if (rawBlob) {
-            rootFolder.file(`RAW_${v.name}`, rawBlob);
-            packedVideoCount++;
-          }
-        } else {
-          const mainBlob = sessionMediaBlobs[`${v.id}::main`];
-          if (mainBlob) {
-            rootFolder.file(v.name, mainBlob);
-            packedVideoCount++;
+        const fileName = v.name || v.fileName || `${prefix}.mp4`;
+        manifestLines.push(`${prefix}. ${fileName} (${v.duration || v.durationSec || ''})`);
+        const key = `${v.id}::${isRawPack ? 'raw' : 'main'}`;
+        let blob = sessionMediaBlobs[key] || null;
+        const url = isRawPack ? (v.rawUrl || '') : (v.mainUrl || '');
+        // 有可访问的文件直链时尝试抓取实际视频；仅有缩略图不算视频文件。
+        if (!blob && url) {
+          try {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            blob = await response.blob();
+            if (!blob.size) throw new Error('文件为空');
+          } catch (err) {
+            failures.push(`${fileName}：${err.message}`);
           }
         }
-      });
+        if (blob && blob.size > 0) {
+          rootFolder.file(`${prefix}_${fileName}`, blob);
+          packedVideoCount++;
+        } else {
+          failures.push(`${fileName}：没有可用的实际视频文件（台账中的 mainUrl/rawUrl 为空，或尚未在本设备关联视频）`);
+        }
+      }
 
-      rootFolder.file('统一文案与视频清单.txt', manifestLines.join('\n'));
+      if (!packedVideoCount) {
+        const message = isRawPack
+          ? '没有找到可打包的原视频文件。请先在详情中逐条关联原视频，或提供原视频直链。'
+          : '没有找到可打包的成片文件。请先上传 ZIP/视频文件，或在详情中逐条关联视频。当前 JSON 台账只有封面图和元数据，不能还原出原始视频。';
+        showToast(message);
+        console.warn('ZIP 未生成：', failures);
+        return;
+      }
 
-      const blob = await zip.generateAsync({ type: 'blob' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${folderName}.zip`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      manifestLines.push('', `实际打包视频数：${packedVideoCount}`, `未能打包数：${failures.length}`);
+      if (failures.length) manifestLines.push('', '【未打包原因】', ...failures);
+      rootFolder.file('台账与视频清单.txt', manifestLines.join('\n'));
 
-      if (packedVideoCount > 0) {
-        showToast(`已打包下载 ${packedVideoCount} 条${isRawPack ? '原视频' : '上传视频'}与文案`);
-      } else {
-        showToast(`已导出${isRawPack ? '原视频' : '成片'}文案清单（如需完整视频文件请点击「打开网盘整包」）`);
+      try {
+        const blob = await zip.generateAsync({ type: 'blob' });
+        if (!blob || !blob.size) throw new Error('生成的 ZIP 文件为空');
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${folderName}.zip`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        showToast(`ZIP 已生成：实际包含 ${packedVideoCount} 条视频${failures.length ? `，另有 ${failures.length} 条未能打包` : ''}`);
+      } catch (err) {
+        console.error('ZIP 生成失败:', err);
+        showToast(`ZIP 生成失败：${err.message}`);
       }
     }
 
@@ -2416,150 +2459,27 @@
       document.getElementById('importLedgerInput').click();
     }
 
-    /**
-     * 100% 按照台账里的内容识别与还原（保留原批次名、原二剪归类、原产品/地区/形式与原预览图）
-     */
-    function normalizeProductName(rawProduct) {
-      const candidate = String(rawProduct ?? '').trim();
-      return candidate || '未标产品';
-    }
-
-    function normalizeRegionCode(rawRegion) {
-      const candidate = String(rawRegion ?? '').trim();
-      return candidate || '未标地区';
-    }
-
-    function normalizeFormatName(rawFormat) {
-      const candidate = String(rawFormat ?? '').trim();
-      return candidate || '未标形式';
-    }
-
-    function normalizeCategoryType(rawCat, titleText = '') {
-      const catStr = String(rawCat ?? '').trim().toLowerCase();
-      if (
-        catStr === 'reedit' ||
-        catStr === 're_edit' ||
-        catStr === 're-edit' ||
-        catStr.includes('二剪') ||
-        catStr.includes('二次剪辑') ||
-        catStr.includes('剪辑')
-      ) {
-        return 'reedit';
-      }
-      if (catStr === 'kol' || catStr.includes('采买') || catStr.includes('达人')) {
-        return 'kol';
-      }
-      if (titleText.includes('二剪')) {
-        return 'reedit';
-      }
-      return 'kol';
-    }
-
-    function normalizeImportedWorkspaceData(rawContainer, fallbackData) {
-      const source = rawContainer && rawContainer.data && Array.isArray(rawContainer.data.batches)
-        ? rawContainer.data
-        : rawContainer;
-
-      const rawBatches = Array.isArray(source && source.batches)
-        ? source.batches
-        : (Array.isArray(source && source.items) ? source.items : []);
-
-      const normalizedBatches = rawBatches.map((b, bIdx) => {
-        const rawTitle = b.title ?? b.name ?? b.batchTitle ?? b.batchName;
-        const title = (rawTitle !== undefined && rawTitle !== null && String(rawTitle).trim() !== '')
-          ? String(rawTitle).trim()
-          : '';
-        const rawProd = b.product ?? b.productName ?? b.app ?? b.appName ?? b.product_name ?? '';
-        const rawReg = b.region ?? b.area ?? b.country ?? b.regionCode ?? '';
-        const rawFmt = b.format ?? b.videoType ?? b.type ?? '';
-        const rawCat = b.category ?? b.tab ?? b.group ?? b.batchType ?? '';
-
-        const category = normalizeCategoryType(rawCat, title);
-
-        const videos = Array.isArray(b.videos)
-          ? b.videos.map((v, vIdx) => {
-              const vNameRaw = v.name ?? v.fileName ?? v.title;
-              const vName = (vNameRaw !== undefined && vNameRaw !== null && String(vNameRaw).trim() !== '')
-                ? String(vNameRaw).trim()
-                : `视频_${vIdx + 1}.mp4`;
-              const rawThumb = v.thumbUrl ?? v.cover ?? v.poster ?? v.thumbnail ?? v.thumb ?? '';
-              return {
-                ...v,
-                id: v.id || `v-${b.id || bIdx}-${vIdx + 1}`,
-                name: vName,
-                duration: v.duration || '00:15',
-                hasRaw: Boolean(v.hasRaw ?? b.hasRaw),
-                reuseCount: Number(v.reuseCount) || 0,
-                thumbColor: v.thumbColor || pickThumbColor(vIdx),
-                thumbUrl: typeof rawThumb === 'string' ? rawThumb : '',
-                note: v.note ?? v.caption ?? ''
-              };
-            })
-          : [];
-
-        return {
-          ...b,
-          id: b.id || `batch-${Date.now()}-${bIdx + 1}`,
-          category,
-          product: normalizeProductName(rawProd),
-          region: normalizeRegionCode(rawReg),
-          format: normalizeFormatName(rawFmt),
-          title,
-          agency: b.agency || b.supplier || b.vendor || '',
-          cost: Number(b.cost ?? b.price ?? 0) || 0,
-          date: b.date || b.createdAt || '',
-          reuseCount: Number(b.reuseCount) || 0,
-          hasRaw: b.hasRaw !== undefined ? Boolean(b.hasRaw) : true,
-          driveUrl: b.driveUrl || b.drive_url || b.netdiskUrl || b.url || '',
-          caption: b.caption || b.script || b.copy || '',
-          notes: b.notes || b.remark || '',
-          videos
-        };
-      });
-
-      const normalizedAgencies = Array.isArray(source && source.agencies)
-        ? source.agencies
-        : (fallbackData && Array.isArray(fallbackData.agencies) ? fallbackData.agencies : []);
-
-      return {
-        mode: (source && source.mode) || (fallbackData && fallbackData.mode) || 'edit',
-        batches: normalizedBatches,
-        agencies: normalizedAgencies
-      };
-    }
-
     function handleImportLedgerFile(event) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = () => {
+      reader.onload = async () => {
         try {
-          const parsed = JSON.parse(reader.result);
-          const hasBatchArray = Boolean(
-            (parsed && parsed.data && (Array.isArray(parsed.data.batches) || Array.isArray(parsed.data.items))) ||
-            (parsed && (Array.isArray(parsed.batches) || Array.isArray(parsed.items)))
-          );
-
-          if (!hasBatchArray) {
-            showToast('台账文件格式不正确');
-            return;
-          }
-
-          const importedData = normalizeImportedWorkspaceData(parsed, state.data);
-          state.data = {
-            mode: importedData.mode || state.data.mode || 'edit',
-            batches: importedData.batches,
-            agencies: importedData.agencies
-          };
+          const importedData = preserveLedgerSchema(JSON.parse(reader.result));
+          state.data = importedData;
+          // 导入数据先完整落盘，避免刷新时 IndexedDB 写入尚未完成。
           saveWorkspaceData();
+          await workspacePersistQueue;
           render();
-          showToast(`成功导入 ${state.data.batches.length} 个批次台账`);
+          showToast(`成功导入 ${state.data.batches.length} 个批次；原始字段与内容均已保留`);
         } catch (err) {
-          showToast('解析台账 JSON 失败');
+          console.error(err);
+          showToast(`导入失败：${err.message || 'JSON 解析失败'}`);
+        } finally {
+          event.target.value = '';
         }
       };
       reader.readAsText(file);
-      event.target.value = '';
     }
 
     function exportDataJson() {
@@ -2581,11 +2501,6 @@
     }
 
     function resetDemoData() {
-      const hasCustomBatches = state.data.batches.some(b => !String(b.id || '').startsWith('batch-10'));
-      if (hasCustomBatches) {
-        const confirmed = window.confirm('当前已有上传或修改的批次记录，确定要用默认示例数据覆盖吗？');
-        if (!confirmed) return;
-      }
       state.data = JSON.parse(JSON.stringify(DEFAULT_DATA));
       saveWorkspaceData();
       render();
@@ -2619,10 +2534,15 @@
 
     window.addEventListener('DOMContentLoaded', async () => {
       updateGithubSyncBadge();
+      // 必须先从 IndexedDB 恢复完整台账和视频 Blob，再渲染页面，避免首屏空白/旧数据覆盖。
+      const idbData = await restoreWorkspaceStateFromIdb();
+      if (idbData && Array.isArray(idbData.batches) && idbData.batches.length) {
+        state.data = preserveLedgerSchema(idbData);
+      }
+      await hydrateMediaFromIndexedDb();
       setMode(state.data.mode || 'edit', true);
       syncFilterUI();
       render();
-      hydrateMediaFromIndexedDb();
       await loadRemotePublishedDataOnBoot();
     });
   </script>
