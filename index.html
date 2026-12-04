@@ -715,6 +715,11 @@
         const db = await openMediaDb();
         const tx = db.transaction(IDB_STATE_STORE, 'readwrite');
         tx.objectStore(IDB_STATE_STORE).put(JSON.parse(JSON.stringify(dataObj)), 'currentWorkspace');
+        await new Promise((resolve, reject) => {
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error || new Error('台账缓存写入中断'));
+        });
       } catch (err) {
         console.warn('IndexedDB 写入台账快照失败:', err);
       }
@@ -1103,57 +1108,74 @@
       const cfg = getGithubSyncConfig();
       const isOperator = Boolean(cfg && cfg.token);
 
-      // 1. 先检查大容量 IndexedDB 中是否已有本机上传保存的完整台账
-      const idbData = await restoreWorkspaceStateFromIdb();
-      const hasLocalCustomData = Boolean(
-        (idbData && Array.isArray(idbData.batches) && idbData.batches.length > 0) ||
-        localStorage.getItem(STORAGE_KEY)
-      );
-
-      if (idbData && Array.isArray(idbData.batches) && idbData.batches.length > 0) {
-        state.data = {
-          mode: isOperator ? (idbData.mode || 'edit') : (idbData.mode || 'edit'),
-          batches: idbData.batches,
-          agencies: Array.isArray(idbData.agencies) ? idbData.agencies : state.data.agencies
-        };
-        lastSyncedContentSignature = JSON.stringify({
-          batches: state.data.batches,
-          agencies: state.data.agencies
-        });
-        render();
+      // 管理员保留本机工作区；普通访问者始终以 GitHub Pages 发布的 data.json 为准。
+      // 不再因为同事浏览器里存在旧 localStorage / IndexedDB 就跳过云端拉取。
+      if (isOperator) {
+        const idbData = await restoreWorkspaceStateFromIdb();
+        if (idbData && Array.isArray(idbData.batches) && idbData.batches.length) {
+          state.data = preserveLedgerSchema(idbData);
+          setMode('edit', true);
+          render();
+        }
         return;
       }
 
-      if (hasLocalCustomData) {
-        lastSyncedContentSignature = JSON.stringify({
-          batches: state.data.batches,
-          agencies: state.data.agencies
-        });
-        return;
-      }
-
-      // 2. 若是同事首次打开网页（本地无缓存），自动从仓库 data.json 拉取发布数据
       try {
-        const res = await fetch(`./data.json?t=${Date.now()}`, { cache: 'no-store' });
-        if (!res.ok) return;
-        const json = await res.json();
-        const remoteData = json && json.data && Array.isArray(json.data.batches) ? json.data : (Array.isArray(json.batches) ? json : null);
-        if (!remoteData || !remoteData.batches.length) return;
+        const remoteUrl = new URL('./data.json', document.baseURI);
+        remoteUrl.searchParams.set('_', String(Date.now()));
+        const res = await fetch(remoteUrl.href, {
+          method: 'GET',
+          cache: 'no-store',
+          credentials: 'same-origin',
+          headers: { 'Accept': 'application/json' }
+        });
+        if (!res.ok) throw new Error(`读取云端台账失败（HTTP ${res.status}）`);
 
+        const json = await res.json();
+        const remoteSource = json && json.data && Array.isArray(json.data.batches)
+          ? json.data
+          : (json && Array.isArray(json.batches) ? json : null);
+        if (!remoteSource || !Array.isArray(remoteSource.batches)) {
+          throw new Error('data.json 格式不正确，找不到 batches 数据');
+        }
+
+        // 映射兼容字段时保留原始字段，thumbUrl / driveUrl 等云端字段完整保留。
+        const normalized = preserveLedgerSchema(remoteSource);
         state.data = {
-          mode: isOperator ? 'edit' : 'public',
-          batches: remoteData.batches,
-          agencies: Array.isArray(remoteData.agencies) ? remoteData.agencies : state.data.agencies
+          ...normalized,
+          mode: 'public',
+          batches: normalized.batches,
+          agencies: Array.isArray(normalized.agencies) ? normalized.agencies : []
         };
         lastSyncedContentSignature = JSON.stringify({
           batches: state.data.batches,
           agencies: state.data.agencies
         });
-        persistWorkspaceStateToIdb(state.data);
-        setMode(state.data.mode, true);
+
+        // 更新本机只读缓存，下一次加载仍会重新检查云端版本。
+        await persistWorkspaceStateToIdb(state.data);
+        try {
+          const slim = JSON.parse(JSON.stringify(state.data));
+          slim.batches.forEach(b => (b.videos || []).forEach(v => {
+            if (v.thumbUrl && v.thumbUrl.length > 6000) v.thumbUrl = '';
+          }));
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
+        } catch (cacheErr) {
+          console.warn('云端台账本地轻量缓存写入失败:', cacheErr);
+        }
+
+        setMode('public', true);
+        syncFilterUI();
         render();
-      } catch (_) {
-        // 本地直接双击打开或尚未发布 data.json 时静默跳过
+        updateGithubSyncBadge('已加载云端共享台账', 'ok');
+      } catch (err) {
+        console.error('加载 GitHub Pages 云端台账失败:', err);
+        // 云端暂时不可用时才回退到本机缓存，并强制只读展示。
+        state.data.mode = 'public';
+        setMode('public', true);
+        render();
+        updateGithubSyncBadge('云端读取失败', 'err');
+        showToast(`暂时无法读取云端台账：${err.message || '请检查 data.json 路径及仓库 Pages 发布状态'}`);
       }
     }
 
