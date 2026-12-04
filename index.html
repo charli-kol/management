@@ -2452,6 +2452,11 @@
     }
 
     function resetDemoData() {
+      const hasCustomBatches = state.data.batches.some(b => !String(b.id || '').startsWith('batch-10'));
+      if (hasCustomBatches) {
+        const confirmed = window.confirm('当前已有上传或修改的批次记录，确定要用默认示例数据覆盖吗？');
+        if (!confirmed) return;
+      }
       state.data = JSON.parse(JSON.stringify(DEFAULT_DATA));
       saveWorkspaceData();
       render();
