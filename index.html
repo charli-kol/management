@@ -471,6 +471,18 @@
 
         <div id="sbTestResult" class="hidden rounded-xl p-2.5 text-xs font-medium"></div>
 
+        <!-- 云端迁移实时进度条 -->
+        <div id="sbMigrateProgressWrap" class="hidden rounded-xl p-3 bg-slate-50 border border-slate-200 space-y-1.5">
+          <div class="flex items-center justify-between text-xs font-semibold text-slate-700">
+            <span id="sbMigrateStatusText">准备迁移...</span>
+            <span id="sbMigratePercentText" class="text-emerald-700 font-mono">0%</span>
+          </div>
+          <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+            <div id="sbMigrateProgressBar" class="h-full bg-emerald-600 transition-all duration-200" style="width: 0%"></div>
+          </div>
+          <p id="sbMigrateDetailText" class="text-[11px] text-slate-500 truncate"></p>
+        </div>
+
         <div class="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100">
           <div class="flex items-center gap-2">
             <button type="button" onclick="clearSupabaseConfig()" class="px-2.5 py-2 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 transition cursor-pointer">断开连接</button>
@@ -665,6 +677,8 @@
       } else {
         resBox.classList.add('hidden');
       }
+      const progWrap = document.getElementById('sbMigrateProgressWrap');
+      if (progWrap) progWrap.classList.add('hidden');
       document.getElementById('supabaseModal').classList.remove('hidden');
       safeRenderIcons();
     }
@@ -886,6 +900,13 @@
      */
     async function migrateLocalVideosToSupabase() {
       const cfg = getSupabaseConfig();
+      const resBox = document.getElementById('sbTestResult');
+      const progWrap = document.getElementById('sbMigrateProgressWrap');
+      const progBar = document.getElementById('sbMigrateProgressBar');
+      const statusTxt = document.getElementById('sbMigrateStatusText');
+      const pctTxt = document.getElementById('sbMigratePercentText');
+      const detailTxt = document.getElementById('sbMigrateDetailText');
+
       if (!cfg) {
         showToast('请先填写 Project URL 与 Key');
         return;
@@ -893,67 +914,114 @@
       const client = supabaseClient || initSupabaseClient();
       if (!client) return;
 
+      if (progWrap) progWrap.classList.remove('hidden');
+      if (resBox) resBox.classList.add('hidden');
+      if (statusTxt) statusTxt.textContent = '正在扫描本机缓存的封面图与视频...';
+      if (pctTxt) pctTxt.textContent = '5%';
+      if (progBar) progBar.style.width = '5%';
+      if (detailTxt) detailTxt.textContent = '正在检查 IndexedDB 本地视频缓存';
+
       await hydrateMediaFromIndexedDb();
+
       let uploadedFiles = 0;
-      let totalTasks = 0;
+      let failedFiles = 0;
+      const tasks = [];
 
       for (const batch of state.data.batches) {
         for (const v of (batch.videos || [])) {
-          if (v.thumbUrl && v.thumbUrl.startsWith('data:image/')) totalTasks++;
-          if (sessionMediaBlobs[`${v.id}::main`] && !v.mainUrl) totalTasks++;
-          if (sessionMediaBlobs[`${v.id}::raw`] && !v.rawUrl) totalTasks++;
+          if (v.thumbUrl && v.thumbUrl.startsWith('data:image/')) {
+            tasks.push({ type: 'cover', batch, v });
+          }
+          if (sessionMediaBlobs[`${v.id}::main`] && !v.mainUrl) {
+            tasks.push({ type: 'main', batch, v });
+          }
+          if (sessionMediaBlobs[`${v.id}::raw`] && !v.rawUrl) {
+            tasks.push({ type: 'raw', batch, v });
+          }
         }
       }
 
-      if (totalTasks === 0) {
+      if (tasks.length === 0) {
+        if (statusTxt) statusTxt.textContent = '没有待上传的新媒体文件，正在同步最新台账...';
+        if (pctTxt) pctTxt.textContent = '80%';
+        if (progBar) progBar.style.width = '80%';
         await syncNowToSupabase(false);
+        if (pctTxt) pctTxt.textContent = '100%';
+        if (progBar) progBar.style.width = '100%';
+        if (statusTxt) statusTxt.textContent = '台账已同步完成（本机无新增未上传视频/封面）';
+        if (detailTxt) detailTxt.textContent = '你之前上传的媒体可能已存云端，或仅保存了封面缩略图';
+        showToast('台账已同步完成（无新增待迁移媒体文件）');
         return;
       }
 
-      showToast(`开始迁移 ${totalTasks} 个媒体文件到 Supabase Storage...`);
+      showToast(`开始迁移 ${tasks.length} 个媒体文件到 Supabase Storage...`);
 
-      for (const batch of state.data.batches) {
-        for (const v of (batch.videos || [])) {
-          // 1. 迁移 Base64 封面图到 Storage（大幅瘦身 JSON 体积）
-          if (v.thumbUrl && v.thumbUrl.startsWith('data:image/')) {
-            const imgBlob = dataUrlToBlob(v.thumbUrl);
-            if (imgBlob) {
-              const pubThumb = await uploadBlobToSupabaseStorage(imgBlob, `covers/${batch.id}/${v.id}.jpg`, 'image/jpeg');
-              if (pubThumb) {
-                v.thumbUrl = pubThumb;
-                uploadedFiles++;
-              }
+      for (let i = 0; i < tasks.length; i++) {
+        const { type, batch, v } = tasks[i];
+        const pct = Math.max(8, Math.round(((i + 1) / tasks.length) * 90));
+        if (statusTxt) statusTxt.textContent = `正在上传云端 (${i + 1}/${tasks.length})`;
+        if (pctTxt) pctTxt.textContent = `${pct}%`;
+        if (progBar) progBar.style.width = `${pct}%`;
+        if (detailTxt) detailTxt.textContent = `${batch.title || batch.id} · ${v.name || v.id}`;
+
+        if (type === 'cover') {
+          const imgBlob = dataUrlToBlob(v.thumbUrl);
+          if (imgBlob) {
+            const pubThumb = await uploadBlobToSupabaseStorage(imgBlob, `covers/${batch.id}/${v.id}.jpg`, 'image/jpeg');
+            if (pubThumb) {
+              v.thumbUrl = pubThumb;
+              uploadedFiles++;
+            } else {
+              failedFiles++;
             }
           }
-
-          // 2. 迁移成片视频到 Storage
+        } else if (type === 'main') {
           const mainBlob = sessionMediaBlobs[`${v.id}::main`];
-          if (mainBlob && !v.mainUrl) {
+          if (mainBlob) {
             const ext = (v.name || '').split('.').pop() || 'mp4';
             const pubMain = await uploadBlobToSupabaseStorage(mainBlob, `videos/${batch.id}/${v.id}_main.${ext}`, mainBlob.type || 'video/mp4');
             if (pubMain) {
               v.mainUrl = pubMain;
               uploadedFiles++;
+            } else {
+              failedFiles++;
             }
           }
-
-          // 3. 迁移原视频到 Storage
+        } else if (type === 'raw') {
           const rawBlob = sessionMediaBlobs[`${v.id}::raw`];
-          if (rawBlob && !v.rawUrl) {
+          if (rawBlob) {
             const ext = (v.rawFileName || v.name || '').split('.').pop() || 'mp4';
             const pubRaw = await uploadBlobToSupabaseStorage(rawBlob, `videos/${batch.id}/${v.id}_raw.${ext}`, rawBlob.type || 'video/mp4');
             if (pubRaw) {
               v.rawUrl = pubRaw;
               uploadedFiles++;
+            } else {
+              failedFiles++;
             }
           }
         }
       }
 
+      if (statusTxt) statusTxt.textContent = '媒体上传结束，正在写入最新台账到数据库...';
+      if (pctTxt) pctTxt.textContent = '96%';
+      if (progBar) progBar.style.width = '96%';
+
       saveWorkspaceData();
       await syncNowToSupabase(true);
       render();
-      showToast(`迁移完成！已将 ${uploadedFiles} 个视频/封面上传至 Supabase 云端`);
+
+      if (pctTxt) pctTxt.textContent = '100%';
+      if (progBar) progBar.style.width = '100%';
+      if (statusTxt) statusTxt.textContent = `迁移完成：成功 ${uploadedFiles} 个${failedFiles > 0 ? `，失败 ${failedFiles} 个` : ''}`;
+      if (detailTxt) detailTxt.textContent = failedFiles > 0 ? (lastSupabaseError || '请检查 Supabase Storage 存储桶权限') : '台账与云端链接已全部更新';
+
+      if (failedFiles > 0 && resBox) {
+        resBox.className = 'rounded-xl p-2.5 text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 whitespace-pre-wrap';
+        resBox.textContent = `部分文件上传失败：\n${lastSupabaseError}`;
+        resBox.classList.remove('hidden');
+      }
+
+      showToast(`迁移完成！成功上传 ${uploadedFiles} 个文件${failedFiles > 0 ? `（${failedFiles} 个失败）` : ''}`);
     }
 
     /**
