@@ -518,8 +518,8 @@
 
     // 如果你希望部署给同事时“免配置开箱即用”，可直接把下面两项填成你的 Supabase 项目地址和 Anon Public Key：
     const EMBEDDED_SUPABASE_CONFIG = {
-      url: '',          // 例如: 'https://xxxxxxxxxxxx.supabase.co'
-      anonKey: '',      // 例如: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+      url: 'https://tgpoevdbnglsijiwscfs.supabase.co',          // 已为你去掉 /rest/v1/ 后缀
+      anonKey: '',      // 填入你在 Supabase -> API Keys 里的 anon / public key
       tableName: 'kol_workspace',
       bucketName: 'kol-videos',
       rowId: 'main_workspace',
@@ -594,6 +594,7 @@
     let supabaseClient = null;
     let supabaseSyncTimer = null;
     let isSupabaseSyncing = false;
+    let lastSupabaseError = '';
 
     function getSupabaseConfig() {
       try {
@@ -657,7 +658,13 @@
       document.getElementById('sbWorkspaceRowId').value = cfg.rowId || 'main_workspace';
       document.getElementById('sbAutoSync').checked = cfg.autoSync !== false;
       const resBox = document.getElementById('sbTestResult');
-      resBox.classList.add('hidden');
+      if (lastSupabaseError) {
+        resBox.className = 'rounded-xl p-2.5 text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 whitespace-pre-wrap';
+        resBox.textContent = `最近一次同步报错原因：\n${lastSupabaseError}`;
+        resBox.classList.remove('hidden');
+      } else {
+        resBox.classList.add('hidden');
+      }
       document.getElementById('supabaseModal').classList.remove('hidden');
       safeRenderIcons();
     }
@@ -674,10 +681,32 @@
       showToast('已断开本机 Supabase 配置');
     }
 
+    /**
+     * 自动提取并规范化 Supabase Project URL（防止误贴后台 dashboard 链接或多余路径）
+     */
+    function normalizeSupabaseProjectUrl(rawInput) {
+      const trimmed = String(rawInput || '').trim();
+      // 1. 匹配标准 *.supabase.co 域名并剥离 /rest/v1/ 或其他多余路径
+      const subMatch = trimmed.match(/https?:\/\/([a-z0-9-]+)\.supabase\.co/i);
+      if (subMatch) {
+        return `https://${subMatch[1].toLowerCase()}.supabase.co`;
+      }
+      // 2. 如果误贴了 https://supabase.com/dashboard/project/xxxxx 后台地址，自动提取项目 ID 转换
+      const dashMatch = trimmed.match(/supabase\.com\/dashboard\/project\/([a-z0-9-]+)/i);
+      if (dashMatch) {
+        return `https://${dashMatch[1].toLowerCase()}.supabase.co`;
+      }
+      return trimmed.replace(/\/+$/, '');
+    }
+
     async function handleSaveSupabaseConfig(e) {
       e.preventDefault();
+      const rawUrl = document.getElementById('sbUrl').value;
+      const normalizedUrl = normalizeSupabaseProjectUrl(rawUrl);
+      document.getElementById('sbUrl').value = normalizedUrl;
+
       const cfg = {
-        url: document.getElementById('sbUrl').value.trim().replace(/\/+$/, ''),
+        url: normalizedUrl,
         anonKey: document.getElementById('sbAnonKey').value.trim(),
         tableName: document.getElementById('sbTableName').value.trim() || 'kol_workspace',
         bucketName: document.getElementById('sbBucketName').value.trim() || 'kol-videos',
@@ -686,6 +715,13 @@
       };
 
       const resBox = document.getElementById('sbTestResult');
+      if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(cfg.url)) {
+        resBox.className = 'rounded-xl p-2.5 text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200';
+        resBox.textContent = 'Project URL 格式不正确！正确格式应为 https://你的项目ID.supabase.co（请勿包含 /dashboard 或 /rest/v1 等后缀）';
+        resBox.classList.remove('hidden');
+        return;
+      }
+
       resBox.className = 'rounded-xl p-2.5 text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200';
       resBox.textContent = '正在测试 Supabase 数据库连接...';
       resBox.classList.remove('hidden');
@@ -709,6 +745,7 @@
           throw new Error(error.message || '数据表查询失败，请确认已运行建表 SQL');
         }
 
+        lastSupabaseError = '';
         updateSupabaseBadge('已连 Supabase', 'ok');
         closeSupabaseModal();
 
@@ -723,9 +760,10 @@
           await syncNowToSupabase(false);
         }
       } catch (err) {
+        lastSupabaseError = err.message || String(err);
         updateSupabaseBadge('连接异常', 'err');
-        resBox.className = 'rounded-xl p-2.5 text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200';
-        resBox.textContent = `连接失败：${err.message}`;
+        resBox.className = 'rounded-xl p-2.5 text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 whitespace-pre-wrap';
+        resBox.textContent = `连接失败：${lastSupabaseError}`;
       }
     }
 
@@ -753,7 +791,19 @@
       updateSupabaseBadge('云端同步中...', 'busy');
 
       try {
+        // 剥离所有内联 base64 (data:) 封面字符串，防止 80+ 批次 JSONB 体积过大触发 Supabase statement timeout
         const cleanPayload = JSON.parse(JSON.stringify(state.data));
+        if (Array.isArray(cleanPayload.batches)) {
+          cleanPayload.batches.forEach(b => {
+            if (!Array.isArray(b.videos)) return;
+            b.videos.forEach(v => {
+              if (typeof v.thumbUrl === 'string' && v.thumbUrl.startsWith('data:')) {
+                v.thumbUrl = '';
+              }
+            });
+          });
+        }
+
         const { error } = await client
           .from(cfg.tableName)
           .upsert({
@@ -764,15 +814,18 @@
 
         if (error) throw new Error(error.message);
 
+        lastSupabaseError = '';
         updateSupabaseBadge('已同步到 Supabase', 'ok');
         if (!isSilent) {
           showToast('台账已实时写入 Supabase 云端数据库！');
         }
       } catch (err) {
         console.error('Supabase 同步失败:', err);
+        lastSupabaseError = err.message || String(err);
         updateSupabaseBadge('同步失败', 'err');
         if (!isSilent) {
-          showToast(`Supabase 同步失败：${err.message}`);
+          openSupabaseModal();
+          showToast(`Supabase 同步失败：${lastSupabaseError}`);
         }
       } finally {
         isSupabaseSyncing = false;
@@ -797,7 +850,8 @@
           });
 
         if (error) {
-          console.warn('Supabase Storage 上传失败:', error.message);
+          lastSupabaseError = `Storage 上传失败 (${cfg.bucketName}): ${error.message}`;
+          console.warn(lastSupabaseError);
           return '';
         }
 
@@ -807,7 +861,8 @@
 
         return (data && data.publicUrl) ? data.publicUrl : '';
       } catch (err) {
-        console.warn('Storage 上传异常:', err);
+        lastSupabaseError = `Storage 上传异常: ${err.message}`;
+        console.warn(lastSupabaseError);
         return '';
       }
     }
