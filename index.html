@@ -465,8 +465,18 @@
               <input id="agencyAccountName" type="text" placeholder="例如：YAREN YURTSEVEN" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-amber-500" />
             </div>
             <div>
-              <label class="block text-[11px] font-semibold text-slate-600 mb-1">账号 / IBAN / 卡号</label>
-              <input id="agencyAccountNo" type="text" placeholder="TR00 0000 ..." class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-amber-500" />
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">账号 (Account NO.)</label>
+              <input id="agencyAccountNo" type="text" placeholder="Account Number" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-amber-500" />
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Swift Code</label>
+              <input id="agencySwiftCode" type="text" placeholder="例如：INGBTRISXXX" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-amber-500" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">IBAN</label>
+              <input id="agencyIban" type="text" placeholder="例如：TR00 0000 0000 ..." class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-amber-500" />
             </div>
           </div>
         </div>
@@ -2754,6 +2764,8 @@
         document.getElementById('agencyBankName').value = ag.bankName || '';
         document.getElementById('agencyAccountName').value = ag.accountName || '';
         document.getElementById('agencyAccountNo').value = ag.accountNo || '';
+        document.getElementById('agencySwiftCode').value = ag.swiftCode || '';
+        document.getElementById('agencyIban').value = ag.iban || '';
         document.getElementById('agencyNotes').value = ag.notes || '';
       } else {
         document.getElementById('agencyModalTitle').textContent = '新建中介档案';
@@ -2787,6 +2799,8 @@
         bankName: document.getElementById('agencyBankName').value.trim(),
         accountName: document.getElementById('agencyAccountName').value.trim(),
         accountNo: document.getElementById('agencyAccountNo').value.trim(),
+        swiftCode: document.getElementById('agencySwiftCode').value.trim(),
+        iban: document.getElementById('agencyIban').value.trim(),
         notes: document.getElementById('agencyNotes').value.trim()
       };
 
@@ -2914,9 +2928,12 @@
     };
 
     const DOCX_TPL_IDB_STORE = 'docxTemplates';
+    const TODAY_ISO = new Date().toISOString().slice(0, 10);
+
     const financeState = {
       subTab: 'contract', // 'contract' | 'invoice' | 'collage'
       selectedBatchId: '',
+      batchSearchKeyword: '',
       selectedAgencyId: '',
       contractTplName: localStorage.getItem('kol_tpl_contract_name') || '',
       invoiceTplName: localStorage.getItem('kol_tpl_invoice_name') || '',
@@ -2927,13 +2944,13 @@
       collageWidth: 1600,
       collageShowLabels: true,
       collageLocalFiles: [],
-      // Form values cache
+      // Form values cache (all dates stored as YYYY-MM-DD for native date picker)
       form: {
         product: 'Habi',
         companyName: COMPANY_ENTITIES['Habi'].name,
         companyAddress: COMPANY_ENTITIES['Habi'].address,
-        effectiveDate: new Date().toISOString().slice(0, 10),
-        expiryDate: '2030/12/31',
+        effectiveDate: TODAY_ISO,
+        expiryDate: '2030-12-31',
         agencyName: '',
         agencyEntityType: 'individual',
         agencyCountry: '',
@@ -2956,21 +2973,31 @@
         otherRequirements: 'N/A',
         agencyIdNote: '',
         // Invoice specific
-        invoiceNo: `${new Date().toISOString().slice(0, 10).replace(/-/g, '')}00000001`,
-        invoiceDate: new Date().toISOString().slice(0, 10).replace(/-/g, '.'),
+        invoiceNo: `${TODAY_ISO.replace(/-/g, '')}00000001`,
+        invoiceDate: TODAY_ISO,
         billToName: 'CAN ÖZGÜR KARA',
         itemDescription: 'Advertising fee',
         bankName: '',
         accountName: '',
-        accountNo: ''
+        accountNo: '',
+        swiftCode: '',
+        iban: ''
       }
     };
 
+    function formatIsoDateForContract(isoStr) {
+      if (!isoStr) return '          ';
+      return isoStr.replace(/-/g, '/');
+    }
+
+    function formatIsoDateForInvoice(isoStr) {
+      if (!isoStr) return '';
+      return isoStr.replace(/-/g, '.');
+    }
+
     async function saveDocxTemplateBlob(slot, arrayBuffer, fileName) {
-      // Save to IndexedDB
       try {
         const db = await openMediaDb();
-        // Ensure store exists or fallback to mediaBlobs store
         const storeName = db.objectStoreNames.contains(DOCX_TPL_IDB_STORE) ? DOCX_TPL_IDB_STORE : IDB_STORE;
         const tx = db.transaction(storeName, 'readwrite');
         tx.objectStore(storeName).put(new Blob([arrayBuffer], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), `tpl_${slot}`);
@@ -2986,7 +3013,6 @@
         localStorage.setItem('kol_tpl_invoice_name', fileName);
       }
 
-      // Also upload to Supabase Storage if connected
       if (getSupabaseConfig()) {
         const blob = new Blob([arrayBuffer], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
         const pubUrl = await uploadBlobToSupabaseStorage(blob, `templates/${slot}_template.docx`, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
@@ -3003,7 +3029,6 @@
     }
 
     async function loadDocxTemplateArrayBuffer(slot) {
-      // 1. Try IndexedDB first
       try {
         const db = await openMediaDb();
         const storeName = db.objectStoreNames.contains(DOCX_TPL_IDB_STORE) ? DOCX_TPL_IDB_STORE : IDB_STORE;
@@ -3018,7 +3043,6 @@
         }
       } catch (_) {}
 
-      // 2. Try Supabase Storage URL
       const cloudUrl = slot === 'contract' ? financeState.contractTplUrl : financeState.invoiceTplUrl;
       if (cloudUrl) {
         const resp = await fetch(cloudUrl);
@@ -3047,12 +3071,17 @@
 
     function jumpToFinanceWithBatch(batchId) {
       financeState.selectedBatchId = batchId;
+      financeState.batchSearchKeyword = '';
       applyBatchToFinanceForm(batchId);
       switchTab('finance');
     }
 
+    function getKolOnlyBatches() {
+      return state.data.batches.filter(b => (b.category || 'kol') === 'kol');
+    }
+
     function applyBatchToFinanceForm(batchId) {
-      const batch = state.data.batches.find(b => b.id === batchId);
+      const batch = getKolOnlyBatches().find(b => b.id === batchId);
       if (!batch) return;
       const f = financeState.form;
       f.product = batch.product || 'Habi';
@@ -3091,9 +3120,33 @@
       f.bankName = ag.bankName || '';
       f.accountName = ag.accountName || ag.legalName || ag.name || '';
       f.accountNo = ag.accountNo || '';
+      f.swiftCode = ag.swiftCode || '';
+      f.iban = ag.iban || '';
+    }
+
+    function onFinanceBatchKeywordInput(kw) {
+      syncFinanceFormFromDom();
+      financeState.batchSearchKeyword = kw;
+      const kolBatches = getKolOnlyBatches();
+      const q = kw.trim().toLowerCase();
+      const filtered = q
+        ? kolBatches.filter(b => `${b.title} ${b.product} ${b.region} ${b.agency || ''} ${b.date || ''} ${b.notes || ''}`.toLowerCase().includes(q))
+        : kolBatches;
+
+      if (filtered.length > 0 && !filtered.some(b => b.id === financeState.selectedBatchId)) {
+        financeState.selectedBatchId = filtered[0].id;
+        applyBatchToFinanceForm(filtered[0].id);
+      }
+      renderFinanceView();
+      const inp = document.getElementById('fin_batchSearchInput');
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+      }
     }
 
     function onFinanceProductChange(prod) {
+      syncFinanceFormFromDom();
       financeState.form.product = prod;
       const ent = COMPANY_ENTITIES[prod] || COMPANY_ENTITIES['Habi'];
       financeState.form.companyName = ent.name;
@@ -3144,6 +3197,8 @@
         f.bankName = getVal('inv_bankName', f.bankName);
         f.accountName = getVal('inv_accountName', f.accountName);
         f.accountNo = getVal('inv_accountNo', f.accountNo);
+        f.swiftCode = getVal('inv_swiftCode', f.swiftCode);
+        f.iban = getVal('inv_iban', f.iban);
       }
     }
 
@@ -3160,6 +3215,11 @@
       }
 
       const f = financeState.form;
+      const formattedEffectiveDate = formatIsoDateForContract(f.effectiveDate);
+      const formattedExpiryDate = formatIsoDateForContract(f.expiryDate) || '2030/12/31';
+      const formattedDeliveryDeadline = f.deliveryDeadline ? formatIsoDateForContract(f.deliveryDeadline) : '          ';
+      const formattedPostingDeadline = f.postingDeadline ? formatIsoDateForContract(f.postingDeadline) : 'N/A';
+
       try {
         const zip = new PizZip(buf);
         const doc = new window.docxtemplater(zip, {
@@ -3169,7 +3229,7 @@
         });
 
         doc.render({
-          effective_date: f.effectiveDate || '          ',
+          effective_date: formattedEffectiveDate,
           company_name: f.companyName,
           company_address: f.companyAddress,
           agency_name: f.agencyName || '          ',
@@ -3183,19 +3243,19 @@
           revision_days: f.revisionDays || '2 days',
           payment_days: f.paymentDays || '14 business days',
           total_amount: String(f.totalAmount || 0),
-          expiry_date: f.expiryDate || '2030/12/31',
+          expiry_date: formattedExpiryDate,
           video_count: String(f.videoCount || 1),
           influencer_name: f.influencerName || 'N/A',
           influencer_handle: f.influencerHandle || 'N/A',
           region: f.region || 'AR',
           platform: f.platform || 'TikTok',
-          delivery_deadline: f.deliveryDeadline || '          ',
-          posting_deadline: f.postingDeadline || '          ',
+          delivery_deadline: formattedDeliveryDeadline,
+          posting_deadline: formattedPostingDeadline,
           publishing_party: f.publishingParty || 'Company',
           retention_days: f.retentionDays || '30 days',
           other_requirements: f.otherRequirements || 'N/A',
-          company_sign_date: f.effectiveDate || '          ',
-          agency_sign_date: f.effectiveDate || '          ',
+          company_sign_date: formattedEffectiveDate,
+          agency_sign_date: formattedEffectiveDate,
           agency_id_note: f.agencyIdNote || ''
         });
 
@@ -3204,7 +3264,7 @@
           mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
         });
 
-        const safeAgency = (f.agencyName || 'Agency').replace(/[\\/:*?"<>|]/g, '_');
+        const safeAgency = (f.agencyName || 'Agency').replace(/[\/:*?"<>|]/g, '_');
         const fileName = `${f.product}_KOL合同_${safeAgency}_${f.effectiveDate || 'draft'}.docx`;
         const url = URL.createObjectURL(outBlob);
         const a = document.createElement('a');
@@ -3234,6 +3294,8 @@
       }
 
       const f = financeState.form;
+      const formattedInvoiceDate = formatIsoDateForInvoice(f.invoiceDate);
+
       try {
         const zip = new PizZip(buf);
         const doc = new window.docxtemplater(zip, {
@@ -3246,14 +3308,16 @@
         doc.render({
           agency_beneficiary_name: beneficiary,
           invoice_no: f.invoiceNo,
-          invoice_date: f.invoiceDate,
+          invoice_date: formattedInvoiceDate,
           bill_to_name: f.billToName || 'CAN ÖZGÜR KARA',
           item_description: f.itemDescription || 'Advertising fee',
           item_amount: String(f.totalAmount || 0),
           total_amount: String(f.totalAmount || 0),
           bank_name: f.bankName || '',
           account_name: f.accountName || beneficiary,
-          account_no: f.accountNo || ''
+          account_no: f.accountNo || '',
+          swift_code: f.swiftCode || '',
+          iban: f.iban || ''
         });
 
         const outBlob = doc.getZip().generate({
@@ -3261,7 +3325,7 @@
           mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
         });
 
-        const safeAgency = (f.agencyName || 'Agency').replace(/[\\/:*?"<>|]/g, '_');
+        const safeAgency = (f.agencyName || 'Agency').replace(/[\/:*?"<>|]/g, '_');
         const fileName = `Invoice_${f.product}_${safeAgency}_${f.invoiceNo}.docx`;
         const url = URL.createObjectURL(outBlob);
         const a = document.createElement('a');
@@ -3318,9 +3382,10 @@
         headerTitle = `本地视频交付验收总览 (${items.length} 条)`;
         headerMeta = `生成日期：${new Date().toISOString().slice(0, 10)}`;
       } else {
-        const batch = state.data.batches.find(b => b.id === financeState.selectedBatchId) || state.data.batches[0];
+        const kolBatches = getKolOnlyBatches();
+        const batch = kolBatches.find(b => b.id === financeState.selectedBatchId) || kolBatches[0];
         if (!batch || !(batch.videos || []).length) {
-          showToast('当前没有可拼接的视频，请先选择批次或上传本地视频');
+          showToast('当前没有可拼接的 KOL 采买批次视频，请先选择批次或上传本地视频');
           return;
         }
         items = batch.videos;
@@ -3331,7 +3396,7 @@
       showToast(`正在合成 ${items.length} 条视频的验收长图，请稍候...`);
 
       const cellW = 280;
-      const cellH = Math.round(cellW * 16 / 9); // 498px
+      const cellH = Math.round(cellW * 16 / 9);
       const gap = 14;
       const padding = 24;
       const headerH = 84;
@@ -3345,11 +3410,9 @@
       canvas.height = canvasH;
       const ctx = canvas.getContext('2d');
 
-      // Background
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(0, 0, canvasW, canvasH);
 
-      // Header bar
       ctx.fillStyle = '#1e293b';
       ctx.fillRect(padding, padding, canvasW - padding * 2, headerH - 12);
 
@@ -3377,13 +3440,11 @@
         const x = padding + c * (cellW + gap);
         const y = padding + headerH + r * (cellH + gap);
 
-        // Card bg
         ctx.fillStyle = '#1e293b';
         ctx.fillRect(x, y, cellW, cellH);
 
         const img = await loadImg(v.thumbUrl);
         if (img) {
-          // Cover crop
           const scale = Math.max(cellW / img.width, cellH / img.height);
           const drawW = img.width * scale;
           const drawH = img.height * scale;
@@ -3405,14 +3466,12 @@
           ctx.textAlign = 'left';
         }
 
-        // Index badge top-left
         ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
         ctx.fillRect(x + 8, y + 8, 46, 24);
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 13px Inter, sans-serif';
         ctx.fillText(`#${String(i + 1).padStart(2, '0')}`, x + 15, y + 25);
 
-        // Duration badge top-right
         if (v.duration) {
           ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
           ctx.fillRect(x + cellW - 58, y + 8, 50, 24);
@@ -3421,7 +3480,6 @@
           ctx.fillText(v.duration, x + cellW - 51, y + 24);
         }
 
-        // Bottom filename label
         if (showLabels) {
           ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
           ctx.fillRect(x, y + cellH - 34, cellW, 34);
@@ -3439,7 +3497,8 @@
 
     function downloadCollageImage() {
       if (!financeState.collageDataUrl) return;
-      const batch = state.data.batches.find(b => b.id === financeState.selectedBatchId) || state.data.batches[0];
+      const kolBatches = getKolOnlyBatches();
+      const batch = kolBatches.find(b => b.id === financeState.selectedBatchId) || kolBatches[0];
       const prefix = financeState.collageLocalFiles.length > 0 ? '本地视频验收拼图' : (batch ? batch.title : '批次验收拼图');
       const a = document.createElement('a');
       a.href = financeState.collageDataUrl;
@@ -3459,13 +3518,19 @@
       const container = document.getElementById('viewFinance');
       if (!container) return;
 
-      if (!financeState.selectedBatchId && state.data.batches.length > 0) {
-        financeState.selectedBatchId = state.data.batches[0].id;
+      const kolBatches = getKolOnlyBatches();
+      if ((!financeState.selectedBatchId || !kolBatches.some(b => b.id === financeState.selectedBatchId)) && kolBatches.length > 0) {
+        financeState.selectedBatchId = kolBatches[0].id;
         applyBatchToFinanceForm(financeState.selectedBatchId);
       }
 
+      const kw = (financeState.batchSearchKeyword || '').trim().toLowerCase();
+      const matchedKolBatches = kw
+        ? kolBatches.filter(b => `${b.title} ${b.product} ${b.region} ${b.agency || ''} ${b.date || ''} ${b.notes || ''}`.toLowerCase().includes(kw))
+        : kolBatches;
+
       const f = financeState.form;
-      const batchesOptions = state.data.batches.map(b =>
+      const batchesOptions = matchedKolBatches.map(b =>
         `<option value="${b.id}" ${b.id === financeState.selectedBatchId ? 'selected' : ''}>[${escapeHtml(b.product)} · ${escapeHtml(b.region)}] ${escapeHtml(b.title)} (${(b.videos || []).length}条 / $${Number(b.cost || 0)})</option>`
       ).join('');
 
@@ -3479,7 +3544,7 @@
           <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
             <div>
               <h2 class="text-base font-bold text-slate-900">合同签署 &amp; 财务请款自动化工作台</h2>
-              <p class="text-xs text-slate-500 mt-0.5">关联批次与中介档案后，一键导出原格式 Word 合同、Invoice 及视频验收总览长图</p>
+              <p class="text-xs text-slate-500 mt-0.5">仅关联 KOL 采买批次与中介档案，一键导出原格式 Word 合同、Invoice 及视频验收总览长图</p>
             </div>
             <div class="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200/70 self-start">
               <button onclick="setFinanceSubTab('contract')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${financeState.subTab === 'contract' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}">
@@ -3496,14 +3561,23 @@
 
           <!-- 快捷带入区 + 模板状态 -->
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-end">
-            <div class="lg:col-span-5">
-              <label class="block text-xs font-semibold text-slate-700 mb-1">关联采买批次（自动带入产品/条数/金额/地区）</label>
-              <select onchange="financeState.selectedBatchId = this.value; applyBatchToFinanceForm(this.value); renderFinanceView();" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium bg-slate-50 focus:bg-white focus:outline-none focus:border-indigo-500">
-                ${batchesOptions || '<option value="">暂无批次</option>'}
-              </select>
+            <div class="lg:col-span-5 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <label class="text-xs font-semibold text-slate-700">关联 KOL 采买批次（自动过滤二剪）</label>
+                <span class="text-[11px] text-slate-400">匹配 ${matchedKolBatches.length} / ${kolBatches.length} 批</span>
+              </div>
+              <div class="flex gap-1.5">
+                <div class="relative w-40 shrink-0">
+                  <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
+                  <input id="fin_batchSearchInput" type="text" value="${escapeHtml(financeState.batchSearchKeyword)}" oninput="onFinanceBatchKeywordInput(this.value)" placeholder="搜关键词过滤..." class="w-full pl-7 pr-2 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:border-indigo-500" />
+                </div>
+                <select onchange="financeState.selectedBatchId = this.value; applyBatchToFinanceForm(this.value); renderFinanceView();" class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium bg-slate-50 focus:bg-white focus:outline-none focus:border-indigo-500">
+                  ${batchesOptions || '<option value="">无匹配的 KOL 采买批次</option>'}
+                </select>
+              </div>
             </div>
             <div class="lg:col-span-4">
-              <label class="block text-xs font-semibold text-slate-700 mb-1">关联中介档案（自动带入主体与银行账户）</label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5">关联中介档案（自动带入主体与银行账户）</label>
               <select onchange="financeState.selectedAgencyId = this.value; applyAgencyToFinanceForm(this.value); renderFinanceView();" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium bg-slate-50 focus:bg-white focus:outline-none focus:border-indigo-500">
                 ${agenciesOptions}
               </select>
@@ -3597,13 +3671,13 @@
               </div>
             </div>
 
-            <!-- SOW 与结算条款 -->
+            <!-- SOW 与结算条款（所有日期均为原生日期选择器） -->
             <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
               <div class="text-xs font-bold text-slate-800">合作明细与结算条款（Appendix A - SOW）</div>
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <label class="block text-[11px] font-semibold text-slate-600 mb-1">签署日期 (Effective Date)</label>
-                  <input id="fin_effectiveDate" type="text" value="${escapeHtml(f.effectiveDate)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                  <input id="fin_effectiveDate" type="date" value="${escapeHtml(f.effectiveDate)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs cursor-pointer" />
                 </div>
                 <div>
                   <label class="block text-[11px] font-semibold text-slate-600 mb-1">合作视频数量</label>
@@ -3629,11 +3703,11 @@
                 </div>
                 <div>
                   <label class="block text-[11px] font-semibold text-slate-600 mb-1">交付截止 (Delivery Deadline)</label>
-                  <input id="fin_deliveryDeadline" type="text" value="${escapeHtml(f.deliveryDeadline)}" placeholder="2026/12/20" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                  <input id="fin_deliveryDeadline" type="date" value="${escapeHtml(f.deliveryDeadline)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs cursor-pointer" />
                 </div>
                 <div>
                   <label class="block text-[11px] font-semibold text-slate-600 mb-1">发布截止 (Posting Deadline)</label>
-                  <input id="fin_postingDeadline" type="text" value="${escapeHtml(f.postingDeadline)}" placeholder="N/A 或具体日期" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                  <input id="fin_postingDeadline" type="date" value="${escapeHtml(f.postingDeadline)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs cursor-pointer" />
                 </div>
                 <div>
                   <label class="block text-[11px] font-semibold text-slate-600 mb-1">付款账期 (Payment Days)</label>
@@ -3655,7 +3729,7 @@
                 </div>
                 <div>
                   <label class="block text-[11px] font-semibold text-slate-600 mb-1">框架到期日</label>
-                  <input id="fin_expiryDate" type="text" value="${escapeHtml(f.expiryDate)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                  <input id="fin_expiryDate" type="date" value="${escapeHtml(f.expiryDate)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs cursor-pointer" />
                 </div>
               </div>
               <input type="hidden" id="fin_influencerName" value="${escapeHtml(f.influencerName)}" />
@@ -3674,7 +3748,7 @@
                 <span class="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center"><i data-lucide="receipt" class="w-4 h-4"></i></span>
                 <div>
                   <h3 class="text-sm font-bold text-slate-900">财务请款 Invoice 生成器</h3>
-                  <p class="text-[11px] text-slate-400">保留原始 Invoice 表格边框与字号，自动填入编号、日期、项目金额与收款银行信息</p>
+                  <p class="text-[11px] text-slate-400">保留原始 Invoice 表格边框与字号，支持 Bank Name / Account Name / Account NO. / Swift code / IBAN</p>
                 </div>
               </div>
               <button onclick="generateInvoiceDocx()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 shadow-xs transition cursor-pointer">
@@ -3688,8 +3762,8 @@
                 <input id="inv_invoiceNo" type="text" value="${escapeHtml(f.invoiceNo)}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
               </div>
               <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">DATE 日期</label>
-                <input id="inv_invoiceDate" type="text" value="${escapeHtml(f.invoiceDate)}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
+                <label class="block text-xs font-semibold text-slate-700 mb-1">DATE 日期（选择日期）</label>
+                <input id="inv_invoiceDate" type="date" value="${escapeHtml(f.invoiceDate)}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono cursor-pointer" />
               </div>
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">TO (付款抬头)</label>
@@ -3720,8 +3794,18 @@
                   <input id="inv_accountName" type="text" value="${escapeHtml(f.accountName)}" placeholder="YAREN YURTSEVEN" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
                 </div>
                 <div>
-                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Account NO. / IBAN</label>
-                  <input id="inv_accountNo" type="text" value="${escapeHtml(f.accountNo)}" placeholder="TR..." class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Account NO.</label>
+                  <input id="inv_accountNo" type="text" value="${escapeHtml(f.accountNo)}" placeholder="Account Number" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Swift code</label>
+                  <input id="inv_swiftCode" type="text" value="${escapeHtml(f.swiftCode)}" placeholder="例如：INGBTRISXXX" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-mono" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">IBAN</label>
+                  <input id="inv_iban" type="text" value="${escapeHtml(f.iban)}" placeholder="例如：TR00 0000 0000 ..." class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-mono" />
                 </div>
               </div>
             </div>
