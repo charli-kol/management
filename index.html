@@ -16,6 +16,9 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- PizZip & Docxtemplater 用于纯前端原格式填充并导出 .docx 合同与 Invoice -->
+  <script src="https://cdn.jsdelivr.net/npm/pizzip@3.1.7/dist/pizzip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/docxtemplater@3.49.1/build/docxtemplater.js"></script>
   <style>
     body {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -99,6 +102,14 @@
             <span>中介档案</span>
           </span>
           <span id="badge-agency" class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold">0</span>
+        </button>
+
+        <button onclick="switchTab('finance')" id="tab-finance" class="flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition cursor-pointer whitespace-nowrap">
+          <span class="flex items-center gap-2.5">
+            <i data-lucide="file-signature" class="w-4 h-4 shrink-0"></i>
+            <span>合同与请款</span>
+          </span>
+          <span class="px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10px] font-bold">DOCX</span>
         </button>
       </nav>
     </div>
@@ -207,6 +218,7 @@
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5">
       <div id="viewBatches" class="space-y-4"></div>
       <div id="viewAgencies" class="hidden space-y-4"></div>
+      <div id="viewFinance" class="hidden space-y-5"></div>
     </main>
   </div>
 
@@ -354,55 +366,111 @@
     </div>
   </div>
 
-  <!-- 弹窗 3：新建 / 编辑中介档案 -->
-  <div id="agencyModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
+  <!-- 弹窗 3：新建 / 编辑中介档案（含合同主体与财务收款信息） -->
+  <div id="agencyModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden my-auto">
       <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
         <h3 id="agencyModalTitle" class="text-base font-bold text-slate-900">新建中介档案</h3>
         <button onclick="closeAgencyModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
-      <form id="agencyForm" onsubmit="handleSaveAgency(event)" class="p-6 space-y-3.5">
+      <form id="agencyForm" onsubmit="handleSaveAgency(event)" class="p-6 space-y-4 max-h-[82vh] overflow-y-auto">
         <input type="hidden" id="agencyId" />
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">中介 / 供应商名称 *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">中介 / 供应商简称 *</label>
             <input id="agencyName" type="text" required placeholder="例如：Cairo Media Hub" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-indigo-500" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">联系方式 *</label>
-            <input id="agencyContact" type="text" required placeholder="WhatsApp / Telegram / 微信" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-indigo-500" />
+            <label class="block text-xs font-semibold text-slate-700 mb-1">联系方式 (WhatsApp/电话) *</label>
+            <input id="agencyContact" type="text" required placeholder="+20 100 882 3910" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-indigo-500" />
           </div>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">擅长地区</label>
             <input id="agencyRegions" type="text" placeholder="AR / TR / ES" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-indigo-500" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">合作状态</label>
-            <select id="agencyStatus" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-medium focus:outline-none focus:border-indigo-500 bg-white">
-              <option value="稳定合作">稳定合作</option>
-              <option value="测试中">测试中</option>
-              <option value="备选观察">备选观察</option>
-            </select>
-          </div>
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">报价区间</label>
             <input id="agencyPriceRange" type="text" placeholder="$60 - $120 / 条" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-indigo-500" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">评分</label>
-            <select id="agencyRating" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-medium focus:outline-none focus:border-indigo-500 bg-white">
-              <option value="5">5.0 ★ 极佳</option>
-              <option value="4">4.0 ★ 良好</option>
-              <option value="3">3.0 ★ 一般</option>
-            </select>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">合作状态 &amp; 评分</label>
+            <div class="grid grid-cols-2 gap-1.5">
+              <select id="agencyStatus" class="w-full px-2 py-2 rounded-xl border border-slate-200 text-xs font-medium bg-white">
+                <option value="稳定合作">稳定合作</option>
+                <option value="测试中">测试中</option>
+                <option value="备选观察">备选观察</option>
+              </select>
+              <select id="agencyRating" class="w-full px-2 py-2 rounded-xl border border-slate-200 text-xs font-medium bg-white">
+                <option value="5">5.0 ★</option>
+                <option value="4">4.0 ★</option>
+                <option value="3">3.0 ★</option>
+              </select>
+            </div>
           </div>
         </div>
+
+        <!-- 合同签署主体信息 -->
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
+          <div class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+            <i data-lucide="file-text" class="w-3.5 h-3.5 text-indigo-600"></i>
+            <span>合同签署主体信息（自动带入 Word 合同）</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">合同乙方全称 / 个人姓名</label>
+              <input id="agencyLegalName" type="text" placeholder="例如：YAREN YURTSEVEN 或 公司全称" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-indigo-500" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">主体性质 / 证件类型</label>
+              <input id="agencyEntityType" type="text" placeholder="individual / company / ID No." class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-indigo-500" />
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">注册/居住国家地区</label>
+              <input id="agencyCountry" type="text" placeholder="Egypt / Turkey / UAE" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-indigo-500" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">联系人姓名</label>
+              <input id="agencyContactPerson" type="text" placeholder="合同表格 Contact Name" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-indigo-500" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">确认邮箱 (Confirmed Email)</label>
+              <input id="agencyEmail" type="email" placeholder="agency@example.com" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-indigo-500" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">注册地址 / 居住地址</label>
+            <input id="agencyAddress" type="text" placeholder="完整英文地址" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-indigo-500" />
+          </div>
+        </div>
+
+        <!-- 财务请款收款账户信息 -->
+        <div class="p-3.5 rounded-xl bg-amber-50/50 border border-amber-200/70 space-y-3">
+          <div class="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+            <i data-lucide="landmark" class="w-3.5 h-3.5 text-amber-600"></i>
+            <span>财务收款账户信息（自动带入 Invoice）</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">收款银行 / 渠道 (Bank Name)</label>
+              <input id="agencyBankName" type="text" placeholder="例如：ING Bank A.Ş." class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-amber-500" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">账户名 (Account Name)</label>
+              <input id="agencyAccountName" type="text" placeholder="例如：YAREN YURTSEVEN" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-amber-500" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">账号 / IBAN / 卡号</label>
+              <input id="agencyAccountNo" type="text" placeholder="TR00 0000 ..." class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-amber-500" />
+            </div>
+          </div>
+        </div>
+
         <div>
           <label class="block text-xs font-semibold text-slate-700 mb-1">合作评估备注</label>
           <textarea id="agencyNotes" rows="2" placeholder="交付速度、配合度、原视频是否齐全..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-indigo-500"></textarea>
@@ -1550,34 +1618,41 @@
       state.activeTab = tab;
       const isBatchTab = tab === 'kol' || tab === 'reedit';
 
-      ['kol', 'reedit', 'agency'].forEach(t => {
+      ['kol', 'reedit', 'agency', 'finance'].forEach(t => {
         const btn = document.getElementById(`tab-${t}`);
         const badge = document.getElementById(`badge-${t}`);
+        if (!btn) return;
         if (t === tab) {
           btn.className = 'flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold bg-indigo-50 text-indigo-700 transition cursor-pointer whitespace-nowrap';
-          badge.className = 'px-1.5 py-0.5 rounded-md bg-white text-indigo-700 text-[11px] font-bold shadow-2xs';
+          if (badge) badge.className = 'px-1.5 py-0.5 rounded-md bg-white text-indigo-700 text-[11px] font-bold shadow-2xs';
         } else {
           btn.className = 'flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition cursor-pointer whitespace-nowrap';
-          badge.className = 'px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold';
+          if (badge) {
+            badge.className = t === 'finance'
+              ? 'px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10px] font-bold'
+              : 'px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold';
+          }
         }
       });
 
       const headingMap = {
         kol: 'KOL 采买批次',
         reedit: '二剪视频批次',
-        agency: '中介档案'
+        agency: '中介档案',
+        finance: '合同签署 & 财务请款中心'
       };
       const headingEl = document.getElementById('viewHeading');
       if (headingEl) headingEl.textContent = headingMap[tab] || '创意视频中台';
 
-      const actionLabel = isBatchTab ? '上传批次 (ZIP)' : '新建中介档案';
-      const actionLabelMobile = isBatchTab ? '上传批次' : '新建中介';
+      const actionLabel = tab === 'finance' ? '上传批次 (ZIP)' : (isBatchTab ? '上传批次 (ZIP)' : '新建中介档案');
+      const actionLabelMobile = tab === 'finance' ? '上传批次' : (isBatchTab ? '上传批次' : '新建中介');
       document.getElementById('primaryActionText').textContent = actionLabel;
       document.getElementById('primaryActionTextMobile').textContent = actionLabelMobile;
 
       document.getElementById('filterBar').classList.toggle('hidden', !isBatchTab);
       document.getElementById('viewBatches').classList.toggle('hidden', !isBatchTab);
-      document.getElementById('viewAgencies').classList.toggle('hidden', isBatchTab);
+      document.getElementById('viewAgencies').classList.toggle('hidden', tab !== 'agency');
+      document.getElementById('viewFinance').classList.toggle('hidden', tab !== 'finance');
 
       render();
     }
@@ -1586,7 +1661,7 @@
       if (state.activeTab === 'agency') {
         openAgencyModal();
       } else {
-        openBatchModal(null, state.activeTab);
+        openBatchModal(null, state.activeTab === 'reedit' ? 'reedit' : 'kol');
       }
     }
 
@@ -1687,6 +1762,8 @@
 
       if (state.activeTab === 'agency') {
         renderAgenciesView();
+      } else if (state.activeTab === 'finance') {
+        renderFinanceView();
       } else {
         renderBatchesView();
       }
@@ -1780,6 +1857,12 @@
                 ${hasRawVideos ? `
                   <button onclick="downloadBatchZip('${batch.id}', 'raw')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold hover:bg-emerald-100 transition cursor-pointer">
                     <i data-lucide="film" class="w-3.5 h-3.5"></i> 下载原视频 ZIP
+                  </button>
+                ` : ''}
+
+                ${!isPublic ? `
+                  <button onclick="jumpToFinanceWithBatch('${batch.id}')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold hover:bg-amber-100 transition cursor-pointer" title="自动带入本批数据生成合同、Invoice 与视频验收拼图">
+                    <i data-lucide="file-signature" class="w-3.5 h-3.5"></i> 合同 &amp; 请款
                   </button>
                 ` : ''}
 
@@ -2662,6 +2745,15 @@
         document.getElementById('agencyStatus').value = ag.status || '稳定合作';
         document.getElementById('agencyPriceRange').value = ag.priceRange || '';
         document.getElementById('agencyRating').value = String(ag.rating || 5);
+        document.getElementById('agencyLegalName').value = ag.legalName || '';
+        document.getElementById('agencyEntityType').value = ag.entityType || '';
+        document.getElementById('agencyCountry').value = ag.country || '';
+        document.getElementById('agencyContactPerson').value = ag.contactPerson || '';
+        document.getElementById('agencyEmail').value = ag.email || '';
+        document.getElementById('agencyAddress').value = ag.address || '';
+        document.getElementById('agencyBankName').value = ag.bankName || '';
+        document.getElementById('agencyAccountName').value = ag.accountName || '';
+        document.getElementById('agencyAccountNo').value = ag.accountNo || '';
         document.getElementById('agencyNotes').value = ag.notes || '';
       } else {
         document.getElementById('agencyModalTitle').textContent = '新建中介档案';
@@ -2686,6 +2778,15 @@
         status: document.getElementById('agencyStatus').value,
         priceRange: document.getElementById('agencyPriceRange').value.trim(),
         rating: Number(document.getElementById('agencyRating').value) || 5,
+        legalName: document.getElementById('agencyLegalName').value.trim(),
+        entityType: document.getElementById('agencyEntityType').value.trim(),
+        country: document.getElementById('agencyCountry').value.trim(),
+        contactPerson: document.getElementById('agencyContactPerson').value.trim(),
+        email: document.getElementById('agencyEmail').value.trim(),
+        address: document.getElementById('agencyAddress').value.trim(),
+        bankName: document.getElementById('agencyBankName').value.trim(),
+        accountName: document.getElementById('agencyAccountName').value.trim(),
+        accountNo: document.getElementById('agencyAccountNo').value.trim(),
         notes: document.getElementById('agencyNotes').value.trim()
       };
 
@@ -2781,6 +2882,909 @@
           handlePickBatchFiles({ target: { files: dt.files, value: '' } });
         }
       });
+    }
+
+
+    /**
+     * =========================================================================
+     * 9. 合同签署 & 财务请款中心（Word 合同生成 + Word Invoice 生成 + 视频验收拼图）
+     * =========================================================================
+     */
+    const COMPANY_ENTITIES = {
+      'Habi': {
+        name: 'AURORE PTE.LTD.',
+        address: '08-09, REGENT PARK, 22 Jalan Lempeng Singapore 128803'
+      },
+      'Higo': {
+        name: 'PATTI PTE. LTD.',
+        address: '08-09, REGENT PARK, 22 Jalan Lempeng Singapore 128803'
+      },
+      'Funup': {
+        name: 'FUCONNECT PTE.LTD.',
+        address: '08-09, REGENT PARK, 22 Jalan Lempeng Singapore 128803'
+      },
+      'Nivi': {
+        name: 'BILLIONAIRE PTE. LTD.',
+        address: '22 JALAN LEMPENG, #08-09, REGENT PARK, Singapore 128803'
+      },
+      'Layla': {
+        name: 'BILLIONAIRE PTE. LTD.',
+        address: '22 JALAN LEMPENG, #08-09, REGENT PARK, Singapore 128803'
+      }
+    };
+
+    const DOCX_TPL_IDB_STORE = 'docxTemplates';
+    const financeState = {
+      subTab: 'contract', // 'contract' | 'invoice' | 'collage'
+      selectedBatchId: '',
+      selectedAgencyId: '',
+      contractTplName: localStorage.getItem('kol_tpl_contract_name') || '',
+      invoiceTplName: localStorage.getItem('kol_tpl_invoice_name') || '',
+      contractTplUrl: localStorage.getItem('kol_tpl_contract_url') || '',
+      invoiceTplUrl: localStorage.getItem('kol_tpl_invoice_url') || '',
+      collageDataUrl: '',
+      collageCols: 5,
+      collageWidth: 1600,
+      collageShowLabels: true,
+      collageLocalFiles: [],
+      // Form values cache
+      form: {
+        product: 'Habi',
+        companyName: COMPANY_ENTITIES['Habi'].name,
+        companyAddress: COMPANY_ENTITIES['Habi'].address,
+        effectiveDate: new Date().toISOString().slice(0, 10),
+        expiryDate: '2030/12/31',
+        agencyName: '',
+        agencyEntityType: 'individual',
+        agencyCountry: '',
+        agencyAddress: '',
+        agencyContactName: '',
+        agencyEmail: '',
+        agencyPhone: '',
+        videoCount: 10,
+        region: 'AR',
+        platform: 'TikTok',
+        deliveryDeadline: '',
+        postingDeadline: '',
+        publishingParty: 'Company',
+        totalAmount: 1000,
+        revisionDays: '2 days',
+        paymentDays: '14 business days',
+        retentionDays: '30 days',
+        influencerName: 'N/A',
+        influencerHandle: 'N/A',
+        otherRequirements: 'N/A',
+        agencyIdNote: '',
+        // Invoice specific
+        invoiceNo: `${new Date().toISOString().slice(0, 10).replace(/-/g, '')}00000001`,
+        invoiceDate: new Date().toISOString().slice(0, 10).replace(/-/g, '.'),
+        billToName: 'CAN ÖZGÜR KARA',
+        itemDescription: 'Advertising fee',
+        bankName: '',
+        accountName: '',
+        accountNo: ''
+      }
+    };
+
+    async function saveDocxTemplateBlob(slot, arrayBuffer, fileName) {
+      // Save to IndexedDB
+      try {
+        const db = await openMediaDb();
+        // Ensure store exists or fallback to mediaBlobs store
+        const storeName = db.objectStoreNames.contains(DOCX_TPL_IDB_STORE) ? DOCX_TPL_IDB_STORE : IDB_STORE;
+        const tx = db.transaction(storeName, 'readwrite');
+        tx.objectStore(storeName).put(new Blob([arrayBuffer], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), `tpl_${slot}`);
+      } catch (e) {
+        console.warn('模板本地缓存跳过:', e);
+      }
+
+      if (slot === 'contract') {
+        financeState.contractTplName = fileName;
+        localStorage.setItem('kol_tpl_contract_name', fileName);
+      } else {
+        financeState.invoiceTplName = fileName;
+        localStorage.setItem('kol_tpl_invoice_name', fileName);
+      }
+
+      // Also upload to Supabase Storage if connected
+      if (getSupabaseConfig()) {
+        const blob = new Blob([arrayBuffer], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+        const pubUrl = await uploadBlobToSupabaseStorage(blob, `templates/${slot}_template.docx`, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+        if (pubUrl) {
+          if (slot === 'contract') {
+            financeState.contractTplUrl = pubUrl;
+            localStorage.setItem('kol_tpl_contract_url', pubUrl);
+          } else {
+            financeState.invoiceTplUrl = pubUrl;
+            localStorage.setItem('kol_tpl_invoice_url', pubUrl);
+          }
+        }
+      }
+    }
+
+    async function loadDocxTemplateArrayBuffer(slot) {
+      // 1. Try IndexedDB first
+      try {
+        const db = await openMediaDb();
+        const storeName = db.objectStoreNames.contains(DOCX_TPL_IDB_STORE) ? DOCX_TPL_IDB_STORE : IDB_STORE;
+        const blob = await new Promise((resolve) => {
+          const tx = db.transaction(storeName, 'readonly');
+          const req = tx.objectStore(storeName).get(`tpl_${slot}`);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        });
+        if (blob instanceof Blob) {
+          return await blob.arrayBuffer();
+        }
+      } catch (_) {}
+
+      // 2. Try Supabase Storage URL
+      const cloudUrl = slot === 'contract' ? financeState.contractTplUrl : financeState.invoiceTplUrl;
+      if (cloudUrl) {
+        const resp = await fetch(cloudUrl);
+        if (resp.ok) {
+          const buf = await resp.arrayBuffer();
+          await saveDocxTemplateBlob(slot, buf, slot === 'contract' ? '云端合同模版.docx' : '云端Invoice模版.docx');
+          return buf;
+        }
+      }
+      return null;
+    }
+
+    async function handleUploadDocxTemplate(event, slot) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      if (!file.name.toLowerCase().endsWith('.docx')) {
+        showToast('请上传 .docx 格式的 Word 模板文件');
+        return;
+      }
+      const buf = await file.arrayBuffer();
+      await saveDocxTemplateBlob(slot, buf, file.name);
+      renderFinanceView();
+      showToast(`${slot === 'contract' ? '合同' : 'Invoice'}模板「${file.name}」已保存！`);
+      event.target.value = '';
+    }
+
+    function jumpToFinanceWithBatch(batchId) {
+      financeState.selectedBatchId = batchId;
+      applyBatchToFinanceForm(batchId);
+      switchTab('finance');
+    }
+
+    function applyBatchToFinanceForm(batchId) {
+      const batch = state.data.batches.find(b => b.id === batchId);
+      if (!batch) return;
+      const f = financeState.form;
+      f.product = batch.product || 'Habi';
+      const ent = COMPANY_ENTITIES[f.product] || COMPANY_ENTITIES['Habi'];
+      f.companyName = ent.name;
+      f.companyAddress = ent.address;
+      f.region = batch.region || 'AR';
+      f.videoCount = (batch.videos || []).length || 1;
+      f.totalAmount = Number(batch.cost) || 0;
+      f.itemDescription = `Advertising fee (${f.product} - ${batch.title || f.region} - ${f.videoCount} videos)`;
+
+      if (batch.agency) {
+        const matchedAg = state.data.agencies.find(a => a.name.trim().toLowerCase() === batch.agency.trim().toLowerCase());
+        if (matchedAg) {
+          financeState.selectedAgencyId = matchedAg.id;
+          applyAgencyToFinanceForm(matchedAg.id);
+        } else {
+          f.agencyName = batch.agency;
+          f.agencyContactName = batch.agency;
+          f.accountName = batch.agency;
+        }
+      }
+    }
+
+    function applyAgencyToFinanceForm(agencyId) {
+      const ag = state.data.agencies.find(a => a.id === agencyId);
+      if (!ag) return;
+      const f = financeState.form;
+      f.agencyName = ag.legalName || ag.name || '';
+      f.agencyEntityType = ag.entityType || 'individual';
+      f.agencyCountry = ag.country || '';
+      f.agencyAddress = ag.address || '';
+      f.agencyContactName = ag.contactPerson || ag.name || '';
+      f.agencyEmail = ag.email || '';
+      f.agencyPhone = ag.contact || '';
+      f.bankName = ag.bankName || '';
+      f.accountName = ag.accountName || ag.legalName || ag.name || '';
+      f.accountNo = ag.accountNo || '';
+    }
+
+    function onFinanceProductChange(prod) {
+      financeState.form.product = prod;
+      const ent = COMPANY_ENTITIES[prod] || COMPANY_ENTITIES['Habi'];
+      financeState.form.companyName = ent.name;
+      financeState.form.companyAddress = ent.address;
+      renderFinanceView();
+    }
+
+    function syncFinanceFormFromDom() {
+      const getVal = (id, fallback = '') => {
+        const el = document.getElementById(id);
+        return el ? el.value : fallback;
+      };
+      const f = financeState.form;
+      if (document.getElementById('fin_product')) {
+        f.product = getVal('fin_product', f.product);
+        f.companyName = getVal('fin_companyName', f.companyName);
+        f.companyAddress = getVal('fin_companyAddress', f.companyAddress);
+        f.effectiveDate = getVal('fin_effectiveDate', f.effectiveDate);
+        f.expiryDate = getVal('fin_expiryDate', f.expiryDate);
+        f.agencyName = getVal('fin_agencyName', f.agencyName);
+        f.agencyEntityType = getVal('fin_agencyEntityType', f.agencyEntityType);
+        f.agencyCountry = getVal('fin_agencyCountry', f.agencyCountry);
+        f.agencyAddress = getVal('fin_agencyAddress', f.agencyAddress);
+        f.agencyContactName = getVal('fin_agencyContactName', f.agencyContactName);
+        f.agencyEmail = getVal('fin_agencyEmail', f.agencyEmail);
+        f.agencyPhone = getVal('fin_agencyPhone', f.agencyPhone);
+        f.videoCount = Number(getVal('fin_videoCount', f.videoCount)) || 1;
+        f.region = getVal('fin_region', f.region);
+        f.platform = getVal('fin_platform', f.platform);
+        f.deliveryDeadline = getVal('fin_deliveryDeadline', f.deliveryDeadline);
+        f.postingDeadline = getVal('fin_postingDeadline', f.postingDeadline);
+        f.publishingParty = getVal('fin_publishingParty', f.publishingParty);
+        f.totalAmount = Number(getVal('fin_totalAmount', f.totalAmount)) || 0;
+        f.revisionDays = getVal('fin_revisionDays', f.revisionDays);
+        f.paymentDays = getVal('fin_paymentDays', f.paymentDays);
+        f.retentionDays = getVal('fin_retentionDays', f.retentionDays);
+        f.influencerName = getVal('fin_influencerName', f.influencerName);
+        f.influencerHandle = getVal('fin_influencerHandle', f.influencerHandle);
+        f.otherRequirements = getVal('fin_otherRequirements', f.otherRequirements);
+        f.agencyIdNote = getVal('fin_agencyIdNote', f.agencyIdNote);
+      }
+      if (document.getElementById('inv_invoiceNo')) {
+        f.invoiceNo = getVal('inv_invoiceNo', f.invoiceNo);
+        f.invoiceDate = getVal('inv_invoiceDate', f.invoiceDate);
+        f.billToName = getVal('inv_billToName', f.billToName);
+        f.itemDescription = getVal('inv_itemDescription', f.itemDescription);
+        f.totalAmount = Number(getVal('inv_totalAmount', f.totalAmount)) || 0;
+        f.bankName = getVal('inv_bankName', f.bankName);
+        f.accountName = getVal('inv_accountName', f.accountName);
+        f.accountNo = getVal('inv_accountNo', f.accountNo);
+      }
+    }
+
+    async function generateContractDocx() {
+      syncFinanceFormFromDom();
+      const buf = await loadDocxTemplateArrayBuffer('contract');
+      if (!buf) {
+        showToast('请先上传「标准合同模版_占位符版.docx」模板文件！');
+        return;
+      }
+      if (!window.PizZip || !window.docxtemplater) {
+        showToast('Docx 引擎正在加载中，请稍候再试');
+        return;
+      }
+
+      const f = financeState.form;
+      try {
+        const zip = new PizZip(buf);
+        const doc = new window.docxtemplater(zip, {
+          paragraphLoop: true,
+          linebreaks: true,
+          nullGetter: () => ''
+        });
+
+        doc.render({
+          effective_date: f.effectiveDate || '          ',
+          company_name: f.companyName,
+          company_address: f.companyAddress,
+          agency_name: f.agencyName || '          ',
+          agency_entity_type: f.agencyEntityType || 'individual',
+          agency_country: f.agencyCountry || '          ',
+          agency_address: f.agencyAddress || '          ',
+          agency_contact_name: f.agencyContactName || f.agencyName || '          ',
+          agency_email: f.agencyEmail || '          ',
+          agency_phone: f.agencyPhone || '          ',
+          product_name: f.product,
+          revision_days: f.revisionDays || '2 days',
+          payment_days: f.paymentDays || '14 business days',
+          total_amount: String(f.totalAmount || 0),
+          expiry_date: f.expiryDate || '2030/12/31',
+          video_count: String(f.videoCount || 1),
+          influencer_name: f.influencerName || 'N/A',
+          influencer_handle: f.influencerHandle || 'N/A',
+          region: f.region || 'AR',
+          platform: f.platform || 'TikTok',
+          delivery_deadline: f.deliveryDeadline || '          ',
+          posting_deadline: f.postingDeadline || '          ',
+          publishing_party: f.publishingParty || 'Company',
+          retention_days: f.retentionDays || '30 days',
+          other_requirements: f.otherRequirements || 'N/A',
+          company_sign_date: f.effectiveDate || '          ',
+          agency_sign_date: f.effectiveDate || '          ',
+          agency_id_note: f.agencyIdNote || ''
+        });
+
+        const outBlob = doc.getZip().generate({
+          type: 'blob',
+          mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        });
+
+        const safeAgency = (f.agencyName || 'Agency').replace(/[\\/:*?"<>|]/g, '_');
+        const fileName = `${f.product}_KOL合同_${safeAgency}_${f.effectiveDate || 'draft'}.docx`;
+        const url = URL.createObjectURL(outBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        showToast(`合同已生成并下载：${fileName}`);
+      } catch (err) {
+        console.error('合同生成失败:', err);
+        showToast(`合同生成失败：${err.message}`);
+      }
+    }
+
+    async function generateInvoiceDocx() {
+      syncFinanceFormFromDom();
+      const buf = await loadDocxTemplateArrayBuffer('invoice');
+      if (!buf) {
+        showToast('请先上传「标准Invoice模版_占位符版.docx」模板文件！');
+        return;
+      }
+      if (!window.PizZip || !window.docxtemplater) {
+        showToast('Docx 引擎正在加载中，请稍候再试');
+        return;
+      }
+
+      const f = financeState.form;
+      try {
+        const zip = new PizZip(buf);
+        const doc = new window.docxtemplater(zip, {
+          paragraphLoop: true,
+          linebreaks: true,
+          nullGetter: () => ''
+        });
+
+        const beneficiary = (f.accountName || f.agencyName || 'AGENCY NAME').toUpperCase();
+        doc.render({
+          agency_beneficiary_name: beneficiary,
+          invoice_no: f.invoiceNo,
+          invoice_date: f.invoiceDate,
+          bill_to_name: f.billToName || 'CAN ÖZGÜR KARA',
+          item_description: f.itemDescription || 'Advertising fee',
+          item_amount: String(f.totalAmount || 0),
+          total_amount: String(f.totalAmount || 0),
+          bank_name: f.bankName || '',
+          account_name: f.accountName || beneficiary,
+          account_no: f.accountNo || ''
+        });
+
+        const outBlob = doc.getZip().generate({
+          type: 'blob',
+          mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        });
+
+        const safeAgency = (f.agencyName || 'Agency').replace(/[\\/:*?"<>|]/g, '_');
+        const fileName = `Invoice_${f.product}_${safeAgency}_${f.invoiceNo}.docx`;
+        const url = URL.createObjectURL(outBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        showToast(`Invoice 已生成并下载：${fileName}`);
+      } catch (err) {
+        console.error('Invoice 生成失败:', err);
+        showToast(`Invoice 生成失败：${err.message}`);
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 10. 视频交付验收拼图生成引擎（一键合成所有视频完整一张截图）
+     * =========================================================================
+     */
+    async function handlePickCollageLocalFiles(event) {
+      const files = Array.from(event.target.files || []).filter(f => isValidVideoFileName(f.name));
+      if (!files.length) return;
+      files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      showToast(`正在为 ${files.length} 条本地视频抽取验收帧...`);
+      const items = [];
+      for (let i = 0; i < files.length; i++) {
+        const info = await inspectVideoBlob(files[i]);
+        items.push({
+          name: files[i].name,
+          duration: info.duration,
+          thumbUrl: info.thumbUrl
+        });
+      }
+      financeState.collageLocalFiles = items;
+      renderFinanceView();
+      await generateBatchCollageImage();
+      event.target.value = '';
+    }
+
+    async function generateBatchCollageImage() {
+      const cols = Math.max(2, Math.min(12, Number(document.getElementById('col_cols')?.value || financeState.collageCols || 5)));
+      const showLabels = document.getElementById('col_labels') ? document.getElementById('col_labels').checked : financeState.collageShowLabels;
+      financeState.collageCols = cols;
+      financeState.collageShowLabels = showLabels;
+
+      let items = [];
+      let headerTitle = '视频交付验收拼图';
+      let headerMeta = '';
+
+      if (financeState.collageLocalFiles.length > 0) {
+        items = financeState.collageLocalFiles;
+        headerTitle = `本地视频交付验收总览 (${items.length} 条)`;
+        headerMeta = `生成日期：${new Date().toISOString().slice(0, 10)}`;
+      } else {
+        const batch = state.data.batches.find(b => b.id === financeState.selectedBatchId) || state.data.batches[0];
+        if (!batch || !(batch.videos || []).length) {
+          showToast('当前没有可拼接的视频，请先选择批次或上传本地视频');
+          return;
+        }
+        items = batch.videos;
+        headerTitle = `${batch.title} — 交付验收全量截图`;
+        headerMeta = `产品：${batch.product} | 地区：${batch.region} | 中介：${batch.agency || '-'} | 总数：${items.length} 条 | 金额：$${Number(batch.cost || 0).toLocaleString()}`;
+      }
+
+      showToast(`正在合成 ${items.length} 条视频的验收长图，请稍候...`);
+
+      const cellW = 280;
+      const cellH = Math.round(cellW * 16 / 9); // 498px
+      const gap = 14;
+      const padding = 24;
+      const headerH = 84;
+      const rows = Math.ceil(items.length / cols);
+
+      const canvasW = padding * 2 + cols * cellW + (cols - 1) * gap;
+      const canvasH = padding * 2 + headerH + rows * cellH + (rows - 1) * gap;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = canvasW;
+      canvas.height = canvasH;
+      const ctx = canvas.getContext('2d');
+
+      // Background
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, canvasW, canvasH);
+
+      // Header bar
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(padding, padding, canvasW - padding * 2, headerH - 12);
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 24px Inter, -apple-system, "PingFang SC", sans-serif';
+      ctx.fillText(headerTitle, padding + 18, padding + 32);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '15px Inter, -apple-system, "PingFang SC", sans-serif';
+      ctx.fillText(headerMeta, padding + 18, padding + 58);
+
+      const loadImg = (src) => new Promise((resolve) => {
+        if (!src) { resolve(null); return; }
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = src;
+      });
+
+      for (let i = 0; i < items.length; i++) {
+        const v = items[i];
+        const r = Math.floor(i / cols);
+        const c = i % cols;
+        const x = padding + c * (cellW + gap);
+        const y = padding + headerH + r * (cellH + gap);
+
+        // Card bg
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(x, y, cellW, cellH);
+
+        const img = await loadImg(v.thumbUrl);
+        if (img) {
+          // Cover crop
+          const scale = Math.max(cellW / img.width, cellH / img.height);
+          const drawW = img.width * scale;
+          const drawH = img.height * scale;
+          const dx = x + (cellW - drawW) / 2;
+          const dy = y + (cellH - drawH) / 2;
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(x, y, cellW, cellH);
+          ctx.clip();
+          ctx.drawImage(img, dx, dy, drawW, drawH);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(x, y, cellW, cellH);
+          ctx.fillStyle = '#cbd5e1';
+          ctx.font = 'bold 28px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(`#${String(i + 1).padStart(2, '0')}`, x + cellW / 2, y + cellH / 2);
+          ctx.textAlign = 'left';
+        }
+
+        // Index badge top-left
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+        ctx.fillRect(x + 8, y + 8, 46, 24);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 13px Inter, sans-serif';
+        ctx.fillText(`#${String(i + 1).padStart(2, '0')}`, x + 15, y + 25);
+
+        // Duration badge top-right
+        if (v.duration) {
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+          ctx.fillRect(x + cellW - 58, y + 8, 50, 24);
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = 'bold 12px Inter, monospace';
+          ctx.fillText(v.duration, x + cellW - 51, y + 24);
+        }
+
+        // Bottom filename label
+        if (showLabels) {
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+          ctx.fillRect(x, y + cellH - 34, cellW, 34);
+          ctx.fillStyle = '#f1f5f9';
+          ctx.font = '13px Inter, -apple-system, "PingFang SC", sans-serif';
+          const label = (v.name || `video_${i + 1}.mp4`).slice(0, 28);
+          ctx.fillText(label, x + 10, y + cellH - 12);
+        }
+      }
+
+      financeState.collageDataUrl = canvas.toDataURL('image/jpeg', 0.9);
+      renderFinanceView();
+      showToast(`验收长图已生成（共 ${items.length} 条视频）！`);
+    }
+
+    function downloadCollageImage() {
+      if (!financeState.collageDataUrl) return;
+      const batch = state.data.batches.find(b => b.id === financeState.selectedBatchId) || state.data.batches[0];
+      const prefix = financeState.collageLocalFiles.length > 0 ? '本地视频验收拼图' : (batch ? batch.title : '批次验收拼图');
+      const a = document.createElement('a');
+      a.href = financeState.collageDataUrl;
+      a.download = `${prefix}_验收截图_${new Date().toISOString().slice(0, 10)}.jpg`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
+    function setFinanceSubTab(st) {
+      syncFinanceFormFromDom();
+      financeState.subTab = st;
+      renderFinanceView();
+    }
+
+    function renderFinanceView() {
+      const container = document.getElementById('viewFinance');
+      if (!container) return;
+
+      if (!financeState.selectedBatchId && state.data.batches.length > 0) {
+        financeState.selectedBatchId = state.data.batches[0].id;
+        applyBatchToFinanceForm(financeState.selectedBatchId);
+      }
+
+      const f = financeState.form;
+      const batchesOptions = state.data.batches.map(b =>
+        `<option value="${b.id}" ${b.id === financeState.selectedBatchId ? 'selected' : ''}>[${escapeHtml(b.product)} · ${escapeHtml(b.region)}] ${escapeHtml(b.title)} (${(b.videos || []).length}条 / $${Number(b.cost || 0)})</option>`
+      ).join('');
+
+      const agenciesOptions = `<option value="">-- 手动填写或从档案选择 --</option>` + state.data.agencies.map(a =>
+        `<option value="${a.id}" ${a.id === financeState.selectedAgencyId ? 'selected' : ''}>${escapeHtml(a.name)} ${a.legalName ? `(${escapeHtml(a.legalName)})` : ''}</option>`
+      ).join('');
+
+      container.innerHTML = `
+        <!-- 顶部联动数据源与模板托管卡片 -->
+        <div class="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-4">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">合同签署 &amp; 财务请款自动化工作台</h2>
+              <p class="text-xs text-slate-500 mt-0.5">关联批次与中介档案后，一键导出原格式 Word 合同、Invoice 及视频验收总览长图</p>
+            </div>
+            <div class="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200/70 self-start">
+              <button onclick="setFinanceSubTab('contract')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${financeState.subTab === 'contract' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}">
+                1. 生成 Word 合同
+              </button>
+              <button onclick="setFinanceSubTab('invoice')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${financeState.subTab === 'invoice' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}">
+                2. 生成 Invoice
+              </button>
+              <button onclick="setFinanceSubTab('collage')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${financeState.subTab === 'collage' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}">
+                3. 验收视频拼图
+              </button>
+            </div>
+          </div>
+
+          <!-- 快捷带入区 + 模板状态 -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-end">
+            <div class="lg:col-span-5">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">关联采买批次（自动带入产品/条数/金额/地区）</label>
+              <select onchange="financeState.selectedBatchId = this.value; applyBatchToFinanceForm(this.value); renderFinanceView();" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium bg-slate-50 focus:bg-white focus:outline-none focus:border-indigo-500">
+                ${batchesOptions || '<option value="">暂无批次</option>'}
+              </select>
+            </div>
+            <div class="lg:col-span-4">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">关联中介档案（自动带入主体与银行账户）</label>
+              <select onchange="financeState.selectedAgencyId = this.value; applyAgencyToFinanceForm(this.value); renderFinanceView();" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium bg-slate-50 focus:bg-white focus:outline-none focus:border-indigo-500">
+                ${agenciesOptions}
+              </select>
+            </div>
+            <div class="lg:col-span-3 flex flex-wrap gap-2">
+              <label class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border ${financeState.contractTplName ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-dashed border-slate-300 bg-white text-slate-700 hover:border-indigo-400'} text-xs font-semibold cursor-pointer transition" title="${escapeHtml(financeState.contractTplName || '上传标准合同模版_占位符版.docx')}">
+                <i data-lucide="file-up" class="w-3.5 h-3.5 shrink-0"></i>
+                <span class="truncate">${financeState.contractTplName ? '合同模版已就绪' : '上传合同模版'}</span>
+                <input type="file" accept=".docx" class="hidden" onchange="handleUploadDocxTemplate(event, 'contract')" />
+              </label>
+              <label class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border ${financeState.invoiceTplName ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-dashed border-slate-300 bg-white text-slate-700 hover:border-indigo-400'} text-xs font-semibold cursor-pointer transition" title="${escapeHtml(financeState.invoiceTplName || '上传标准Invoice模版_占位符版.docx')}">
+                <i data-lucide="file-up" class="w-3.5 h-3.5 shrink-0"></i>
+                <span class="truncate">${financeState.invoiceTplName ? 'Invoice模版就绪' : '上传Invoice模版'}</span>
+                <input type="file" accept=".docx" class="hidden" onchange="handleUploadDocxTemplate(event, 'invoice')" />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        ${financeState.subTab === 'contract' ? `
+          <!-- 模块 1：Word 合同生成表单 -->
+          <div class="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div class="flex items-center gap-2">
+                <span class="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center"><i data-lucide="file-check-2" class="w-4 h-4"></i></span>
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900">Influencer Framework Agreement &amp; SOW 参数确认</h3>
+                  <p class="text-[11px] text-slate-400">切换产品会自动切换甲方主体（Habi→AURORE / Higo→PATTI / Funup→FUCONNECT / Nivi &amp; Layla→BILLIONAIRE）</p>
+                </div>
+              </div>
+              <button onclick="generateContractDocx()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-xs transition cursor-pointer">
+                <i data-lucide="download" class="w-4 h-4"></i> 一键生成并下载 Word 合同 (.docx)
+              </button>
+            </div>
+
+            <!-- 甲方信息（产品自动映射） -->
+            <div class="p-4 rounded-xl bg-indigo-50/40 border border-indigo-100 space-y-3">
+              <div class="text-xs font-bold text-indigo-900">甲方主体信息（随产品 App 自动切换）</div>
+              <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">产品 App *</label>
+                  <select id="fin_product" onchange="onFinanceProductChange(this.value)" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold text-indigo-700">
+                    ${['Habi', 'Higo', 'Funup', 'Nivi', 'Layla'].map(p => `<option value="${p}" ${f.product === p ? 'selected' : ''}>${p}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">甲方公司全称</label>
+                  <input id="fin_companyName" type="text" value="${escapeHtml(f.companyName)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">甲方注册地址</label>
+                  <input id="fin_companyAddress" type="text" value="${escapeHtml(f.companyAddress)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+              </div>
+            </div>
+
+            <!-- 乙方中介信息 -->
+            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
+              <div class="text-xs font-bold text-slate-800">乙方中介信息（Agency）</div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">中介名称 / 个人姓名 *</label>
+                  <input id="fin_agencyName" type="text" value="${escapeHtml(f.agencyName)}" placeholder="Yousef Mostafa Mohamed" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">身份ID / 主体性质</label>
+                  <input id="fin_agencyEntityType" type="text" value="${escapeHtml(f.agencyEntityType)}" placeholder="individual / ID: 30607110101496" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">国家 / 地区</label>
+                  <input id="fin_agencyCountry" type="text" value="${escapeHtml(f.agencyCountry)}" placeholder="Egypt / Turkey" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Contact Name</label>
+                  <input id="fin_agencyContactName" type="text" value="${escapeHtml(f.agencyContactName)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Email Address</label>
+                  <input id="fin_agencyEmail" type="email" value="${escapeHtml(f.agencyEmail)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Telephone / WhatsApp</label>
+                  <input id="fin_agencyPhone" type="text" value="${escapeHtml(f.agencyPhone)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Registered / Principal Address</label>
+                <input id="fin_agencyAddress" type="text" value="${escapeHtml(f.agencyAddress)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+              </div>
+            </div>
+
+            <!-- SOW 与结算条款 -->
+            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
+              <div class="text-xs font-bold text-slate-800">合作明细与结算条款（Appendix A - SOW）</div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">签署日期 (Effective Date)</label>
+                  <input id="fin_effectiveDate" type="text" value="${escapeHtml(f.effectiveDate)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">合作视频数量</label>
+                  <input id="fin_videoCount" type="number" value="${escapeHtml(f.videoCount)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">合作总金额 (USD)</label>
+                  <input id="fin_totalAmount" type="number" value="${escapeHtml(f.totalAmount)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold text-indigo-700" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">目标国家/地区</label>
+                  <input id="fin_region" type="text" value="${escapeHtml(f.region)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">发布方 (Publishing Party)</label>
+                  <select id="fin_publishingParty" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs">
+                    <option value="Company" ${f.publishingParty === 'Company' ? 'selected' : ''}>Company</option>
+                    <option value="Influencer" ${f.publishingParty === 'Influencer' ? 'selected' : ''}>Influencer</option>
+                    <option value="Agency" ${f.publishingParty === 'Agency' ? 'selected' : ''}>Agency</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">交付截止 (Delivery Deadline)</label>
+                  <input id="fin_deliveryDeadline" type="text" value="${escapeHtml(f.deliveryDeadline)}" placeholder="2026/12/20" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">发布截止 (Posting Deadline)</label>
+                  <input id="fin_postingDeadline" type="text" value="${escapeHtml(f.postingDeadline)}" placeholder="N/A 或具体日期" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">付款账期 (Payment Days)</label>
+                  <input id="fin_paymentDays" type="text" value="${escapeHtml(f.paymentDays)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">平台 (Platform)</label>
+                  <input id="fin_platform" type="text" value="${escapeHtml(f.platform)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">视频保留期</label>
+                  <input id="fin_retentionDays" type="text" value="${escapeHtml(f.retentionDays)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">修改时限</label>
+                  <input id="fin_revisionDays" type="text" value="${escapeHtml(f.revisionDays)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">框架到期日</label>
+                  <input id="fin_expiryDate" type="text" value="${escapeHtml(f.expiryDate)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+              </div>
+              <input type="hidden" id="fin_influencerName" value="${escapeHtml(f.influencerName)}" />
+              <input type="hidden" id="fin_influencerHandle" value="${escapeHtml(f.influencerHandle)}" />
+              <input type="hidden" id="fin_otherRequirements" value="${escapeHtml(f.otherRequirements)}" />
+              <input type="hidden" id="fin_agencyIdNote" value="${escapeHtml(f.agencyIdNote)}" />
+            </div>
+          </div>
+        ` : ''}
+
+        ${financeState.subTab === 'invoice' ? `
+          <!-- 模块 2：Word Invoice 生成表单 -->
+          <div class="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div class="flex items-center gap-2">
+                <span class="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center"><i data-lucide="receipt" class="w-4 h-4"></i></span>
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900">财务请款 Invoice 生成器</h3>
+                  <p class="text-[11px] text-slate-400">保留原始 Invoice 表格边框与字号，自动填入编号、日期、项目金额与收款银行信息</p>
+                </div>
+              </div>
+              <button onclick="generateInvoiceDocx()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 shadow-xs transition cursor-pointer">
+                <i data-lucide="download" class="w-4 h-4"></i> 一键生成并下载 Invoice (.docx)
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">INVOICE # 编号</label>
+                <input id="inv_invoiceNo" type="text" value="${escapeHtml(f.invoiceNo)}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">DATE 日期</label>
+                <input id="inv_invoiceDate" type="text" value="${escapeHtml(f.invoiceDate)}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">TO (付款抬头)</label>
+                <input id="inv_billToName" type="text" value="${escapeHtml(f.billToName)}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Description (费用描述)</label>
+                <input id="inv_itemDescription" type="text" value="${escapeHtml(f.itemDescription)}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Amount &amp; Total (USD)</label>
+                <input id="inv_totalAmount" type="number" value="${escapeHtml(f.totalAmount)}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-amber-700" />
+              </div>
+            </div>
+
+            <div class="p-4 rounded-xl bg-amber-50/50 border border-amber-200/70 space-y-3">
+              <div class="text-xs font-bold text-amber-900">Payment Details 收款银行信息</div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Bank Name</label>
+                  <input id="inv_bankName" type="text" value="${escapeHtml(f.bankName)}" placeholder="ING Bank A.Ş." class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Account Name</label>
+                  <input id="inv_accountName" type="text" value="${escapeHtml(f.accountName)}" placeholder="YAREN YURTSEVEN" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Account NO. / IBAN</label>
+                  <input id="inv_accountNo" type="text" value="${escapeHtml(f.accountNo)}" placeholder="TR..." class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+
+        ${financeState.subTab === 'collage' ? `
+          <!-- 模块 3：视频交付验收拼图生成器 -->
+          <div class="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h3 class="text-sm font-bold text-slate-900">视频交付验收总览拼图（一图看全所有视频）</h3>
+                <p class="text-[11px] text-slate-500 mt-0.5">自动把当前选定批次（或本地多选视频）的所有画面拼接成一张高清长图，直接作为财务请款交付凭证</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer transition">
+                  <i data-lucide="folder-plus" class="w-3.5 h-3.5"></i> 临时选本地视频拼图
+                  <input type="file" accept="video/*" multiple class="hidden" onchange="handlePickCollageLocalFiles(event)" />
+                </label>
+                ${financeState.collageLocalFiles.length > 0 ? `
+                  <button onclick="financeState.collageLocalFiles = []; renderFinanceView();" class="px-2.5 py-2 rounded-xl text-xs text-rose-600 hover:bg-rose-50 cursor-pointer">切回中台批次</button>
+                ` : ''}
+                <button onclick="generateBatchCollageImage()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-xs transition cursor-pointer">
+                  <i data-lucide="grid" class="w-4 h-4"></i> 一键合成验收长图
+                </button>
+                ${financeState.collageDataUrl ? `
+                  <button onclick="downloadCollageImage()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 shadow-xs transition cursor-pointer">
+                    <i data-lucide="download" class="w-4 h-4"></i> 下载高清 JPG
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-4 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200/80">
+              <div class="flex items-center gap-2">
+                <span class="font-semibold text-slate-700">每行排列视频数：</span>
+                <select id="col_cols" onchange="financeState.collageCols = Number(this.value)" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white font-semibold">
+                  <option value="4" ${financeState.collageCols === 4 ? 'selected' : ''}>4 列</option>
+                  <option value="5" ${financeState.collageCols === 5 ? 'selected' : ''}>5 列（推荐）</option>
+                  <option value="6" ${financeState.collageCols === 6 ? 'selected' : ''}>6 列</option>
+                  <option value="8" ${financeState.collageCols === 8 ? 'selected' : ''}>8 列</option>
+                  <option value="10" ${financeState.collageCols === 10 ? 'selected' : ''}>10 列</option>
+                </select>
+              </div>
+              <label class="inline-flex items-center gap-1.5 font-medium text-slate-700 cursor-pointer">
+                <input id="col_labels" type="checkbox" ${financeState.collageShowLabels ? 'checked' : ''} onchange="financeState.collageShowLabels = this.checked" class="rounded border-slate-300 text-indigo-600" />
+                <span>底部压印视频文件名与时长水印</span>
+              </label>
+            </div>
+
+            ${financeState.collageDataUrl ? `
+              <div class="border border-slate-200 rounded-xl overflow-hidden bg-slate-950 p-3 text-center">
+                <img src="${financeState.collageDataUrl}" alt="视频交付验收总览拼图" class="max-w-full max-h-[680px] mx-auto rounded-lg shadow-lg" />
+              </div>
+            ` : `
+              <div class="border-2 border-dashed border-slate-200 rounded-xl p-10 text-center text-xs text-slate-400">
+                点击右上角「一键合成验收长图」，即可把当前批次的所有视频封面与编号合成为一张完整的验收凭证图
+              </div>
+            `}
+          </div>
+        ` : ''}
+      `;
+      safeRenderIcons();
     }
 
     window.addEventListener('load', safeRenderIcons);
