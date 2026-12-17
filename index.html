@@ -6,10 +6,10 @@
   <title>KOL &amp; 二剪创意视频交付中台</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Google Fonts: Inter -->
+  <!-- Google Fonts: Inter & Caveat / Dancing Script for crisp handwritten signature preview -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Dancing+Script:wght@500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <!-- JSZip 用于前端一键解析上传的 ZIP 视频包，以及一键打包下载批次视频与文案 -->
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <!-- Supabase JS SDK v2 -->
@@ -19,6 +19,8 @@
   <!-- PizZip & Docxtemplater 用于纯前端原格式填充并导出 .docx 合同与 Invoice -->
   <script src="https://cdn.jsdelivr.net/npm/pizzip@3.1.7/dist/pizzip.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/docxtemplater@3.49.1/build/docxtemplater.js"></script>
+  <!-- html2pdf.js 用于纯前端一键导出高清单页 Invoice PDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <style>
     body {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -125,11 +127,11 @@
         </button>
       </div>
       <div class="flex items-center justify-between gap-2 px-1">
-        <button onclick="openSupabaseModal()" class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 hover:text-emerald-600 transition cursor-pointer" title="配置 Supabase 数据库与云端视频存储">
+        <button onclick="openSupabaseModal()" class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 hover:text-emerald-600 transition cursor-pointer" title="配置 Cloudflare 云储存">
           <span id="supabaseSyncDot" class="w-1.5 h-1.5 rounded-full bg-slate-300"></span>
-          <span id="supabaseSyncText">连接 Supabase</span>
+          <span id="supabaseSyncText">连接 Cloudflare</span>
         </button>
-        <button onclick="syncNowToSupabase(false)" class="text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 cursor-pointer" title="立即同步最新台账到 Supabase">
+        <button onclick="syncNowToSupabase(false)" class="text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 cursor-pointer" title="立即同步最新台账到 Cloudflare">
           立即同步
         </button>
       </div>
@@ -151,9 +153,9 @@
           </div>
 
           <div id="editUtilityButtons" class="flex flex-wrap items-center gap-1.5">
-            <button onclick="openSupabaseModal()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition cursor-pointer" title="配置或查看 Supabase 数据库与存储状态">
+            <button onclick="openSupabaseModal()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition cursor-pointer" title="配置或查看 Cloudflare 云储存状态">
               <i data-lucide="database" class="w-3.5 h-3.5"></i>
-              <span id="topSupabaseBtnLabel">Supabase 云存储</span>
+              <span id="topSupabaseBtnLabel">Cloudflare 云存储</span>
             </button>
             <button onclick="triggerImportLedger()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition cursor-pointer">
               <i data-lucide="folder-input" class="w-3.5 h-3.5"></i> 导入台账
@@ -250,7 +252,7 @@
             </div>
             <div class="text-center sm:text-left">
               <p class="text-sm font-semibold text-slate-800">选择或拖入整包 `.zip` 压缩包 / 多条视频</p>
-              <p id="zipParseStatus" class="text-xs text-slate-500 mt-0.5">自动拆分并智能提取人物封面；若已连 Supabase 将同步上传云端视频</p>
+              <p id="zipParseStatus" class="text-xs text-slate-500 mt-0.5">自动拆分并智能提取人物封面；若已连 Cloudflare 将同步上传云端视频</p>
             </div>
           </div>
           <div id="zipProgressWrap" class="hidden mt-3 max-w-md mx-auto">
@@ -493,87 +495,27 @@
     </div>
   </div>
 
-  <!-- 弹窗 4：Supabase 数据库与对象存储连接配置 -->
-  <div id="supabaseModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-    <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden my-auto">
-      <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <div class="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-            <i data-lucide="database" class="w-4 h-4"></i>
-          </div>
-          <h3 class="text-base font-bold text-slate-900">Supabase 云端数据库 &amp; 视频存储配置</h3>
-        </div>
-        <button onclick="closeSupabaseModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer">
-          <i data-lucide="x" class="w-5 h-5"></i>
-        </button>
-      </div>
-      <form onsubmit="handleSaveSupabaseConfig(event)" class="p-6 space-y-3.5">
-        <div class="bg-emerald-50/80 border border-emerald-100 rounded-xl p-3 text-xs text-emerald-950 leading-relaxed space-y-1">
-          <p>接入 Supabase 后，所有台账数据与上传的 <b>MP4 视频 / 封面图</b> 都会永久存储在云端：</p>
-          <p class="text-[11px] text-emerald-800">• 刷新网页、换电脑登录或分享网址给同事，均可直接看图、在线播放、打包下载真实视频。</p>
-        </div>
-
-        <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Project URL (Supabase 项目地址) *</label>
-          <input id="sbUrl" type="url" required placeholder="https://xxxxxxxxxxxx.supabase.co" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-emerald-500" />
-        </div>
-
-        <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Anon / Publishable Public Key *</label>
-          <input id="sbAnonKey" type="password" required placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-emerald-500" />
-        </div>
-
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">数据表名 (Table)</label>
-            <input id="sbTableName" type="text" value="kol_workspace" placeholder="kol_workspace" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-emerald-500" />
-          </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">存储桶名 (Storage Bucket)</label>
-            <input id="sbBucketName" type="text" value="kol-videos" placeholder="kol-videos" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-emerald-500" />
-          </div>
-        </div>
-
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">工作区记录 ID</label>
-            <input id="sbWorkspaceRowId" type="text" value="main_workspace" placeholder="main_workspace" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:border-emerald-500" />
-          </div>
-          <div class="flex items-end pb-1">
-            <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-              <input id="sbAutoSync" type="checkbox" checked class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
-              <span>保存时自动同步到云端</span>
-            </label>
-          </div>
-        </div>
-
-        <div id="sbTestResult" class="hidden rounded-xl p-2.5 text-xs font-medium"></div>
-
-        <!-- 云端迁移实时进度条 -->
-        <div id="sbMigrateProgressWrap" class="hidden rounded-xl p-3 bg-slate-50 border border-slate-200 space-y-1.5">
-          <div class="flex items-center justify-between text-xs font-semibold text-slate-700">
-            <span id="sbMigrateStatusText">准备迁移...</span>
-            <span id="sbMigratePercentText" class="text-emerald-700 font-mono">0%</span>
-          </div>
-          <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
-            <div id="sbMigrateProgressBar" class="h-full bg-emerald-600 transition-all duration-200" style="width: 0%"></div>
-          </div>
-          <p id="sbMigrateDetailText" class="text-[11px] text-slate-500 truncate"></p>
-        </div>
-
-        <div class="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100">
-          <div class="flex items-center gap-2">
-            <button type="button" onclick="clearSupabaseConfig()" class="px-2.5 py-2 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 transition cursor-pointer">断开连接</button>
-            <button type="button" onclick="migrateLocalVideosToSupabase()" class="px-2.5 py-2 rounded-xl bg-slate-100 text-xs font-semibold text-slate-700 hover:bg-slate-200 transition cursor-pointer" title="把当前浏览器里的台账和本地缓存视频全部上传到 Supabase">迁移本地数据上云</button>
-          </div>
-          <div class="flex items-center gap-2">
-            <button type="button" onclick="closeSupabaseModal()" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50 transition cursor-pointer">取消</button>
-            <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 shadow-xs transition cursor-pointer">连接并拉取/同步</button>
-          </div>
-        </div>
-      </form>
+  <div id="supabaseModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 flex items-center justify-center p-4 overflow-y-auto">
+  <div class="bg-white rounded-2xl max-w-lg w-full shadow-xl p-6 space-y-4 max-h-[90vh] overflow-auto">
+    <div class="flex justify-between"><h3 class="font-bold">Cloudflare 云储存与恢复</h3><button onclick="closeSupabaseModal()">关闭</button></div>
+    <p class="text-xs text-slate-600">新站默认连接同域 Worker；旧站迁移时填写 Worker 地址及访问令牌。令牌仅保留在当前标签页会话。连接只读取，不自动覆盖云端。</p>
+    <form onsubmit="handleSaveSupabaseConfig(event)" class="space-y-3">
+      <label class="block text-xs font-semibold">Worker 地址<input id="sbUrl" type="url" class="block w-full border rounded-lg p-2 mt-1" placeholder="https://your-worker.workers.dev"></label>
+      <label class="block text-xs font-semibold">访问令牌（跨域迁移时填写）<input id="sbAnonKey" type="password" class="block w-full border rounded-lg p-2 mt-1" autocomplete="off"></label>
+      <button class="bg-indigo-600 text-white rounded-lg px-3 py-2 text-xs">连接并检查云端</button>
+      <button type="button" onclick="clearSupabaseConfig()" class="text-xs text-rose-600 ml-3">断开连接</button>
+    </form>
+    <div class="grid grid-cols-2 gap-2 text-xs">
+      <button onclick="syncNowToSupabase(false)" class="border rounded-lg p-2">手动上传台账</button>
+      <button onclick="bootFromSupabase(true)" class="border rounded-lg p-2">手动拉取云端</button>
+      <button onclick="migrateLocalVideosToSupabase()" class="bg-emerald-600 text-white rounded-lg p-2">迁移本地及旧云媒体</button>
+      <button onclick="recoverOldLedger()" class="border rounded-lg p-2">尝试读取旧 Supabase</button>
+      <button onclick="exportDataJson()" class="border rounded-lg p-2">导出本地 JSON</button>
+      <button onclick="restoreLocalSnapshot()" class="border rounded-lg p-2">恢复本机完整缓存</button>
     </div>
-  </div>
+    <p id="sbTestResult" class="text-xs whitespace-pre-wrap break-all text-slate-600"></p>
+    <p class="text-xs text-amber-700">迁移请使用原网站地址、原浏览器。旧云端不可读的文件无法凭空恢复；请保留原项目和本地缓存。</p>
+  </div></div>
 
   <!-- 轻量 Toast 提示条 -->
   <div id="toast" class="fixed bottom-5 right-5 z-50 hidden items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-xl">
@@ -606,10 +548,9 @@
     const IDB_STORE = 'mediaBlobs';
     const IDB_STATE_STORE = 'workspaceState';
 
-    // 如果你希望部署给同事时“免配置开箱即用”，可直接把下面两项填成你的 Supabase 项目地址和 Anon Public Key：
     const EMBEDDED_SUPABASE_CONFIG = {
-      url: 'https://tgpoevdbnglsijiwscfs.supabase.co',          // 已为你去掉 /rest/v1/ 后缀
-      anonKey: 'sb_publishable_nq0dwbHabL4x-fX0PkzkYQ_9kT6hM76',      // 填入你在 Supabase -> API Keys 里的 anon / public key
+      url: 'https://tgpoevdbnglsijiwscfs.supabase.co',
+      anonKey: 'sb_publishable_nq0dwbHabL4x-fX0PkzkYQ_9kT6hM76',
       tableName: 'kol_workspace',
       bucketName: 'kol-videos',
       rowId: 'main_workspace',
@@ -681,464 +622,80 @@
      * 1.5 Supabase 客户端初始化、数据库读写 & Storage 视频/封面上传
      * =========================================================================
      */
-    let supabaseClient = null;
-    let supabaseSyncTimer = null;
-    let isSupabaseSyncing = false;
-    let lastSupabaseError = '';
-
-    function getSupabaseConfig() {
-      try {
-        const raw = localStorage.getItem(SUPABASE_CFG_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && parsed.url && parsed.anonKey) return parsed;
-        }
-      } catch (_) {}
-      if (EMBEDDED_SUPABASE_CONFIG.url && EMBEDDED_SUPABASE_CONFIG.anonKey) {
-        return { ...EMBEDDED_SUPABASE_CONFIG };
-      }
-      return null;
+    // Cloudflare adapter; original function names kept for compatibility with all UI modules.
+    const CF_CFG = 'kol_cloudflare_session_v1';
+    const CF_DIRTY = 'kol_cloudflare_dirty_v1';
+    let localSnapshotFound = false;
+    let cfConfig = null, cfRevision = null, cfChecked = false, cfBusy = false, lastSupabaseError = '';
+    try { cfConfig = JSON.parse(sessionStorage.getItem(CF_CFG) || 'null'); } catch (_) {}
+    if (!cfConfig && location.protocol === 'https:' && location.hostname.endsWith('.workers.dev')) cfConfig = {url:location.origin, token:''};
+    function getSupabaseConfig(){return cfConfig;}
+    function updateSupabaseBadge(msg='', status='') {
+      for(const id of ['supabaseSyncText','topSupabaseBtnLabel']) { const el=document.getElementById(id); if(el) el.textContent=msg || (cfConfig?'Cloudflare 待检查':'连接 Cloudflare'); }
+      const dot=document.getElementById('supabaseSyncDot'); if(dot) dot.className='w-1.5 h-1.5 rounded-full '+(status==='ok'?'bg-emerald-500':status==='err'?'bg-rose-500':status==='busy'?'bg-amber-500':'bg-slate-300');
     }
-
-    function initSupabaseClient() {
-      const cfg = getSupabaseConfig();
-      if (!cfg || !cfg.url || !cfg.anonKey || !window.supabase) {
-        supabaseClient = null;
-        return null;
-      }
-      try {
-        supabaseClient = window.supabase.createClient(cfg.url, cfg.anonKey);
-        return supabaseClient;
-      } catch (err) {
-        console.error('Supabase 客户端初始化失败:', err);
-        supabaseClient = null;
-        return null;
-      }
+    function cfStatus(msg,status=''){lastSupabaseError=status==='err'?msg:''; updateSupabaseBadge(msg,status); const el=document.getElementById('sbTestResult'); if(el) el.textContent=msg;}
+    function openSupabaseModal(){document.getElementById('sbUrl').value=cfConfig?.url||'';document.getElementById('sbAnonKey').value=cfConfig?.token||'';document.getElementById('supabaseModal').classList.remove('hidden');}
+    function closeSupabaseModal(){document.getElementById('supabaseModal').classList.add('hidden');}
+    function clearSupabaseConfig(){cfConfig=null;cfChecked=false;cfRevision=null;sessionStorage.removeItem(CF_CFG);cfStatus('已断开；本地数据保留');}
+    async function cfFetch(path,opts={}){
+      if(!cfConfig) throw Error('请先连接 Cloudflare');
+      const headers=new Headers(opts.headers||{});if(cfConfig.token) headers.set('Authorization','Bearer '+cfConfig.token);
+      const response=await fetch(cfConfig.url+path,{...opts,headers,cache:'no-store'});
+      if(!response.ok) throw Error('HTTP '+response.status+' '+(await response.text()).slice(0,400));return response;
     }
-
-    function updateSupabaseBadge(customText = '', status = '') {
-      const dot = document.getElementById('supabaseSyncDot');
-      const txt = document.getElementById('supabaseSyncText');
-      const topLabel = document.getElementById('topSupabaseBtnLabel');
-      const cfg = getSupabaseConfig();
-
-      const labelText = customText || (cfg ? '已连 Supabase' : '连接 Supabase');
-      if (txt) txt.textContent = labelText;
-      if (topLabel) topLabel.textContent = customText || (cfg ? 'Supabase 已连接' : '连接 Supabase');
-
-      if (dot) {
-        if (status === 'ok' || (!status && cfg)) {
-          dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500';
-        } else if (status === 'busy') {
-          dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse';
-        } else if (status === 'err') {
-          dot.className = 'w-1.5 h-1.5 rounded-full bg-rose-500';
-        } else {
-          dot.className = 'w-1.5 h-1.5 rounded-full bg-slate-300';
-        }
-      }
-    }
-
-    function openSupabaseModal() {
-      const cfg = getSupabaseConfig() || EMBEDDED_SUPABASE_CONFIG;
-      document.getElementById('sbUrl').value = cfg.url || '';
-      document.getElementById('sbAnonKey').value = cfg.anonKey || '';
-      document.getElementById('sbTableName').value = cfg.tableName || 'kol_workspace';
-      document.getElementById('sbBucketName').value = cfg.bucketName || 'kol-videos';
-      document.getElementById('sbWorkspaceRowId').value = cfg.rowId || 'main_workspace';
-      document.getElementById('sbAutoSync').checked = cfg.autoSync !== false;
-      const resBox = document.getElementById('sbTestResult');
-      if (lastSupabaseError) {
-        resBox.className = 'rounded-xl p-2.5 text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 whitespace-pre-wrap';
-        resBox.textContent = `最近一次同步报错原因：\n${lastSupabaseError}`;
-        resBox.classList.remove('hidden');
-      } else {
-        resBox.classList.add('hidden');
-      }
-      const progWrap = document.getElementById('sbMigrateProgressWrap');
-      if (progWrap) progWrap.classList.add('hidden');
-      document.getElementById('supabaseModal').classList.remove('hidden');
-      safeRenderIcons();
-    }
-
-    function closeSupabaseModal() {
-      document.getElementById('supabaseModal').classList.add('hidden');
-    }
-
-    function clearSupabaseConfig() {
-      localStorage.removeItem(SUPABASE_CFG_KEY);
-      supabaseClient = null;
-      updateSupabaseBadge();
-      closeSupabaseModal();
-      showToast('已断开本机 Supabase 配置');
-    }
-
-    /**
-     * 自动提取并规范化 Supabase Project URL（防止误贴后台 dashboard 链接或多余路径）
-     */
-    function normalizeSupabaseProjectUrl(rawInput) {
-      const trimmed = String(rawInput || '').trim();
-      // 1. 匹配标准 *.supabase.co 域名并剥离 /rest/v1/ 或其他多余路径
-      const subMatch = trimmed.match(/https?:\/\/([a-z0-9-]+)\.supabase\.co/i);
-      if (subMatch) {
-        return `https://${subMatch[1].toLowerCase()}.supabase.co`;
-      }
-      // 2. 如果误贴了 https://supabase.com/dashboard/project/xxxxx 后台地址，自动提取项目 ID 转换
-      const dashMatch = trimmed.match(/supabase\.com\/dashboard\/project\/([a-z0-9-]+)/i);
-      if (dashMatch) {
-        return `https://${dashMatch[1].toLowerCase()}.supabase.co`;
-      }
-      return trimmed.replace(/\/+$/, '');
-    }
-
-    async function handleSaveSupabaseConfig(e) {
-      e.preventDefault();
-      const rawUrl = document.getElementById('sbUrl').value;
-      const normalizedUrl = normalizeSupabaseProjectUrl(rawUrl);
-      document.getElementById('sbUrl').value = normalizedUrl;
-
-      const cfg = {
-        url: normalizedUrl,
-        anonKey: document.getElementById('sbAnonKey').value.trim(),
-        tableName: document.getElementById('sbTableName').value.trim() || 'kol_workspace',
-        bucketName: document.getElementById('sbBucketName').value.trim() || 'kol-videos',
-        rowId: document.getElementById('sbWorkspaceRowId').value.trim() || 'main_workspace',
-        autoSync: document.getElementById('sbAutoSync').checked
-      };
-
-      const resBox = document.getElementById('sbTestResult');
-      if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(cfg.url)) {
-        resBox.className = 'rounded-xl p-2.5 text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200';
-        resBox.textContent = 'Project URL 格式不正确！正确格式应为 https://你的项目ID.supabase.co（请勿包含 /dashboard 或 /rest/v1 等后缀）';
-        resBox.classList.remove('hidden');
-        return;
-      }
-
-      resBox.className = 'rounded-xl p-2.5 text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200';
-      resBox.textContent = '正在测试 Supabase 数据库连接...';
-      resBox.classList.remove('hidden');
-
-      localStorage.setItem(SUPABASE_CFG_KEY, JSON.stringify(cfg));
-      const client = initSupabaseClient();
-      if (!client) {
-        resBox.className = 'rounded-xl p-2.5 text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200';
-        resBox.textContent = 'Supabase SDK 未加载或参数格式有误，请检查 URL 与 Key';
-        return;
-      }
-
-      try {
-        const { data, error } = await client
-          .from(cfg.tableName)
-          .select('id, payload, updated_at')
-          .eq('id', cfg.rowId)
-          .maybeSingle();
-
-        if (error) {
-          throw new Error(error.message || '数据表查询失败，请确认已运行建表 SQL');
-        }
-
-        lastSupabaseError = '';
-        updateSupabaseBadge('已连 Supabase', 'ok');
-        closeSupabaseModal();
-
-        if (data && data.payload && Array.isArray(data.payload.batches) && data.payload.batches.length > 0) {
-          // 云端已有数据：拉取云端最新台账覆盖本地
-          state.data = preserveLedgerSchema(data.payload);
-          await persistWorkspaceStateToIdb(state.data);
-          render();
-          showToast(`已连接 Supabase，并同步云端 ${state.data.batches.length} 个批次`);
-        } else {
-          // 云端为空表：把当前本机台账自动初始化写入云端
-          await syncNowToSupabase(false);
-        }
-      } catch (err) {
-        lastSupabaseError = err.message || String(err);
-        updateSupabaseBadge('连接异常', 'err');
-        resBox.className = 'rounded-xl p-2.5 text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 whitespace-pre-wrap';
-        resBox.textContent = `连接失败：${lastSupabaseError}`;
-      }
-    }
-
-    function scheduleSupabaseAutoSync() {
-      const cfg = getSupabaseConfig();
-      if (!cfg || !cfg.autoSync) return;
-      clearTimeout(supabaseSyncTimer);
-      updateSupabaseBadge('准备同步...', 'busy');
-      supabaseSyncTimer = setTimeout(() => {
-        syncNowToSupabase(true);
-      }, 1500);
-    }
-
-    async function syncNowToSupabase(isSilent = false) {
-      const cfg = getSupabaseConfig();
-      if (!cfg) {
-        if (!isSilent) openSupabaseModal();
-        return;
-      }
-      const client = supabaseClient || initSupabaseClient();
-      if (!client) return;
-
-      if (isSupabaseSyncing) return;
-      isSupabaseSyncing = true;
-      updateSupabaseBadge('云端同步中...', 'busy');
-
-      try {
-        // 剥离所有内联 base64 (data:) 封面字符串，防止 80+ 批次 JSONB 体积过大触发 Supabase statement timeout
-        const cleanPayload = JSON.parse(JSON.stringify(state.data));
-        if (Array.isArray(cleanPayload.batches)) {
-          cleanPayload.batches.forEach(b => {
-            if (!Array.isArray(b.videos)) return;
-            b.videos.forEach(v => {
-              if (typeof v.thumbUrl === 'string' && v.thumbUrl.startsWith('data:')) {
-                v.thumbUrl = '';
-              }
-            });
-          });
-        }
-
-        const { error } = await client
-          .from(cfg.tableName)
-          .upsert({
-            id: cfg.rowId,
-            payload: cleanPayload,
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'id' });
-
-        if (error) throw new Error(error.message);
-
-        lastSupabaseError = '';
-        updateSupabaseBadge('已同步到 Supabase', 'ok');
-        if (!isSilent) {
-          showToast('台账已实时写入 Supabase 云端数据库！');
-        }
-      } catch (err) {
-        console.error('Supabase 同步失败:', err);
-        lastSupabaseError = err.message || String(err);
-        updateSupabaseBadge('同步失败', 'err');
-        if (!isSilent) {
-          openSupabaseModal();
-          showToast(`Supabase 同步失败：${lastSupabaseError}`);
-        }
-      } finally {
-        isSupabaseSyncing = false;
-      }
-    }
-
-    /**
-     * 将单个视频文件或封面图上传至 Supabase Storage，并返回长期公开可访问的 Public URL
-     */
-    async function uploadBlobToSupabaseStorage(blob, storagePath, contentType = 'video/mp4') {
-      const cfg = getSupabaseConfig();
-      if (!cfg || !blob) return '';
-      const client = supabaseClient || initSupabaseClient();
-      if (!client) return '';
-
-      try {
-        const { error } = await client.storage
-          .from(cfg.bucketName)
-          .upload(storagePath, blob, {
-            contentType,
-            upsert: true
-          });
-
-        if (error) {
-          lastSupabaseError = `Storage 上传失败 (${cfg.bucketName}): ${error.message}`;
-          console.warn(lastSupabaseError);
-          return '';
-        }
-
-        const { data } = client.storage
-          .from(cfg.bucketName)
-          .getPublicUrl(storagePath);
-
-        return (data && data.publicUrl) ? data.publicUrl : '';
-      } catch (err) {
-        lastSupabaseError = `Storage 上传异常: ${err.message}`;
-        console.warn(lastSupabaseError);
-        return '';
-      }
-    }
-
-    function dataUrlToBlob(dataUrl) {
-      try {
-        const parts = dataUrl.split(',');
-        const mime = parts[0].match(/:(.*?);/)[1] || 'image/jpeg';
-        const binStr = atob(parts[1]);
-        const len = binStr.length;
-        const arr = new Uint8Array(len);
-        for (let i = 0; i < len; i++) arr[i] = binStr.charCodeAt(i);
-        return new Blob([arr], { type: mime });
-      } catch (_) {
-        return null;
-      }
-    }
-
-    /**
-     * 一键将本机 IndexedDB 缓存的视频与 Base64 封面图批量迁移上传到 Supabase Storage
-     */
-    async function migrateLocalVideosToSupabase() {
-      const cfg = getSupabaseConfig();
-      const resBox = document.getElementById('sbTestResult');
-      const progWrap = document.getElementById('sbMigrateProgressWrap');
-      const progBar = document.getElementById('sbMigrateProgressBar');
-      const statusTxt = document.getElementById('sbMigrateStatusText');
-      const pctTxt = document.getElementById('sbMigratePercentText');
-      const detailTxt = document.getElementById('sbMigrateDetailText');
-
-      if (!cfg) {
-        showToast('请先填写 Project URL 与 Key');
-        return;
-      }
-      const client = supabaseClient || initSupabaseClient();
-      if (!client) return;
-
-      if (progWrap) progWrap.classList.remove('hidden');
-      if (resBox) resBox.classList.add('hidden');
-      if (statusTxt) statusTxt.textContent = '正在扫描本机缓存的封面图与视频...';
-      if (pctTxt) pctTxt.textContent = '5%';
-      if (progBar) progBar.style.width = '5%';
-      if (detailTxt) detailTxt.textContent = '正在检查 IndexedDB 本地视频缓存';
-
-      await hydrateMediaFromIndexedDb();
-
-      let uploadedFiles = 0;
-      let failedFiles = 0;
-      const tasks = [];
-
-      for (const batch of state.data.batches) {
-        for (const v of (batch.videos || [])) {
-          if (v.thumbUrl && v.thumbUrl.startsWith('data:image/')) {
-            tasks.push({ type: 'cover', batch, v });
-          }
-          if (sessionMediaBlobs[`${v.id}::main`] && !v.mainUrl) {
-            tasks.push({ type: 'main', batch, v });
-          }
-          if (sessionMediaBlobs[`${v.id}::raw`] && !v.rawUrl) {
-            tasks.push({ type: 'raw', batch, v });
-          }
-        }
-      }
-
-      if (tasks.length === 0) {
-        if (statusTxt) statusTxt.textContent = '没有待上传的新媒体文件，正在同步最新台账...';
-        if (pctTxt) pctTxt.textContent = '80%';
-        if (progBar) progBar.style.width = '80%';
-        await syncNowToSupabase(false);
-        if (pctTxt) pctTxt.textContent = '100%';
-        if (progBar) progBar.style.width = '100%';
-        if (statusTxt) statusTxt.textContent = '台账已同步完成（本机无新增未上传视频/封面）';
-        if (detailTxt) detailTxt.textContent = '你之前上传的媒体可能已存云端，或仅保存了封面缩略图';
-        showToast('台账已同步完成（无新增待迁移媒体文件）');
-        return;
-      }
-
-      showToast(`开始迁移 ${tasks.length} 个媒体文件到 Supabase Storage...`);
-
-      for (let i = 0; i < tasks.length; i++) {
-        const { type, batch, v } = tasks[i];
-        const pct = Math.max(8, Math.round(((i + 1) / tasks.length) * 90));
-        if (statusTxt) statusTxt.textContent = `正在上传云端 (${i + 1}/${tasks.length})`;
-        if (pctTxt) pctTxt.textContent = `${pct}%`;
-        if (progBar) progBar.style.width = `${pct}%`;
-        if (detailTxt) detailTxt.textContent = `${batch.title || batch.id} · ${v.name || v.id}`;
-
-        if (type === 'cover') {
-          const imgBlob = dataUrlToBlob(v.thumbUrl);
-          if (imgBlob) {
-            const pubThumb = await uploadBlobToSupabaseStorage(imgBlob, `covers/${batch.id}/${v.id}.jpg`, 'image/jpeg');
-            if (pubThumb) {
-              v.thumbUrl = pubThumb;
-              uploadedFiles++;
-            } else {
-              failedFiles++;
-            }
-          }
-        } else if (type === 'main') {
-          const mainBlob = sessionMediaBlobs[`${v.id}::main`];
-          if (mainBlob) {
-            const ext = (v.name || '').split('.').pop() || 'mp4';
-            const pubMain = await uploadBlobToSupabaseStorage(mainBlob, `videos/${batch.id}/${v.id}_main.${ext}`, mainBlob.type || 'video/mp4');
-            if (pubMain) {
-              v.mainUrl = pubMain;
-              uploadedFiles++;
-            } else {
-              failedFiles++;
-            }
-          }
-        } else if (type === 'raw') {
-          const rawBlob = sessionMediaBlobs[`${v.id}::raw`];
-          if (rawBlob) {
-            const ext = (v.rawFileName || v.name || '').split('.').pop() || 'mp4';
-            const pubRaw = await uploadBlobToSupabaseStorage(rawBlob, `videos/${batch.id}/${v.id}_raw.${ext}`, rawBlob.type || 'video/mp4');
-            if (pubRaw) {
-              v.rawUrl = pubRaw;
-              uploadedFiles++;
-            } else {
-              failedFiles++;
-            }
-          }
-        }
-      }
-
-      if (statusTxt) statusTxt.textContent = '媒体上传结束，正在写入最新台账到数据库...';
-      if (pctTxt) pctTxt.textContent = '96%';
-      if (progBar) progBar.style.width = '96%';
-
-      saveWorkspaceData();
-      await syncNowToSupabase(true);
-      render();
-
-      if (pctTxt) pctTxt.textContent = '100%';
-      if (progBar) progBar.style.width = '100%';
-      if (statusTxt) statusTxt.textContent = `迁移完成：成功 ${uploadedFiles} 个${failedFiles > 0 ? `，失败 ${failedFiles} 个` : ''}`;
-      if (detailTxt) detailTxt.textContent = failedFiles > 0 ? (lastSupabaseError || '请检查 Supabase Storage 存储桶权限') : '台账与云端链接已全部更新';
-
-      if (failedFiles > 0 && resBox) {
-        resBox.className = 'rounded-xl p-2.5 text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 whitespace-pre-wrap';
-        resBox.textContent = `部分文件上传失败：\n${lastSupabaseError}`;
-        resBox.classList.remove('hidden');
-      }
-
-      showToast(`迁移完成！成功上传 ${uploadedFiles} 个文件${failedFiles > 0 ? `（${failedFiles} 个失败）` : ''}`);
-    }
-
-    /**
-     * 启动时从 Supabase 拉取最新云端台账
-     */
-    async function bootFromSupabase() {
-      const cfg = getSupabaseConfig();
-      if (!cfg) return false;
-      const client = initSupabaseClient();
-      if (!client) return false;
-
-      updateSupabaseBadge('正在拉取云端...', 'busy');
-      try {
-        const { data, error } = await client
-          .from(cfg.tableName)
-          .select('payload')
-          .eq('id', cfg.rowId)
-          .maybeSingle();
-
-        if (error) throw new Error(error.message);
-
-        if (data && data.payload && Array.isArray(data.payload.batches)) {
-          state.data = preserveLedgerSchema(data.payload);
-          await persistWorkspaceStateToIdb(state.data);
-          updateSupabaseBadge('已连 Supabase', 'ok');
-          return true;
-        }
-        updateSupabaseBadge('已连 Supabase', 'ok');
-        return false;
-      } catch (err) {
-        console.error('启动拉取 Supabase 失败:', err);
-        updateSupabaseBadge('云端读取失败', 'err');
-        return false;
-      }
-    }
+    async function handleSaveSupabaseConfig(e){e.preventDefault();try{
+      const u=new URL(document.getElementById('sbUrl').value||location.origin);if(u.protocol!=='https:')throw Error('必须使用 HTTPS Worker 地址');
+      cfConfig={url:u.origin,token:document.getElementById('sbAnonKey').value.trim()};cfChecked=false;cfRevision=null;
+      sessionStorage.setItem(CF_CFG,JSON.stringify(cfConfig));await bootFromSupabase(false,true);
+    }catch(e){cfStatus(e.message,'err');}}
+    function scheduleSupabaseAutoSync(){try{localStorage.setItem(CF_DIRTY,'1');}catch(_){} updateSupabaseBadge('本机已修改 · 待手动同步');}
+    function localDirty(){return localStorage.getItem(CF_DIRTY)==='1';}
+    function hasLocalLedger(){return Boolean(localStorage.getItem(STORAGE_KEY)) || localSnapshotFound;}
+    async function bootFromSupabase(force=false,checkOnly=false){if(!cfConfig)return false;try{
+      cfStatus('正在检查云端…','busy');const result=await (await cfFetch('/api/ledger')).json();cfRevision=result.revision;cfChecked=true;
+      if(!result.payload){cfStatus('云端为空 · 本地数据未覆盖','ok');return false;}
+      if(checkOnly || (!force && (localDirty() || hasLocalLedger()))){cfStatus('云端可用 · 本机数据保留，可手动拉取','ok');return false;}
+      if(force && !confirm('用云端台账替换当前本地台账？请先导出备份。'))return false;
+      state.data=preserveLedgerSchema(result.payload);for(const slot of ["contract","invoice"]){const t=state.data.cloudTemplates?.[slot];if(t){financeState[slot+"TplUrl"]=t.url;financeState[slot+"TplName"]=t.name;}}saveWorkspaceData(true);await workspacePersistQueue;localStorage.removeItem(CF_DIRTY);render();cfStatus('已拉取云端','ok');return true;
+    }catch(e){cfChecked=false;cfStatus('云端读取失败 · 本地数据保留：'+e.message,'err');return false;}}
+    async function syncNowToSupabase(isSilent=false){if(!cfConfig){openSupabaseModal();return false;}if(cfBusy)return false;
+      if(!cfChecked){cfStatus('请先连接并检查云端，再手动上传','err');return false;}
+      if(!isSilent && !confirm('将当前本机台账写入 Cloudflare？请确认不是示例数据，并已导出备份。'))return false;
+      cfBusy=true;try{cfStatus('正在写入云端…','busy');const snapshot=JSON.stringify(state.data);
+      const result=await (await cfFetch('/api/ledger',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:cfRevision,payload:JSON.parse(snapshot)})})).json();
+      cfRevision=result.revision;if(JSON.stringify(state.data)===snapshot)localStorage.removeItem(CF_DIRTY);cfStatus('台账已同步','ok');return true;
+      }catch(e){cfStatus('同步失败，本机数据保留：'+e.message,'err');return false;}finally{cfBusy=false;}}
+    async function uploadBlobToSupabaseStorage(blob,path,type='video/mp4'){if(!cfConfig||!blob)return '';try{
+      const result=await (await cfFetch('/api/media/'+path.split('/').map(encodeURIComponent).join('/'),{method:'PUT',headers:{'Content-Type':type},body:blob})).json();return result.url;
+    }catch(e){cfStatus('媒体上传失败，保留本地缓存：'+e.message,'err');return '';}}
+    function dataUrlToBlob(dataUrl){try{const [head,body]=dataUrl.split(',');return new Blob([Uint8Array.from(atob(body),c=>c.charCodeAt(0))],{type:head.match(/:(.*?);/)[1]});}catch(_){return null;}}
+    async function restoreLocalSnapshot(){const d=await restoreWorkspaceStateFromIdb();if(!d)return cfStatus('未发现本机完整缓存','err');if(!confirm('恢复 IndexedDB 中的完整台账？'))return;state.data=preserveLedgerSchema(d);render();cfStatus('已恢复本机缓存','ok');}
+    async function recoverOldLedger(){try{
+      if(!window.supabase)throw Error('旧 Supabase SDK 未加载');let cfg=EMBEDDED_SUPABASE_CONFIG;try{cfg=JSON.parse(localStorage.getItem(SUPABASE_CFG_KEY)||'null')||cfg;}catch(_){}
+      const client=window.supabase.createClient(cfg.url,cfg.anonKey);const {data,error}=await client.from(cfg.tableName).select('payload').eq('id',cfg.rowId).maybeSingle();if(error)throw error;if(!data?.payload)throw Error('旧云端没有返回台账');
+      if(!confirm('旧云端台账读取成功，是否替换本机数据？建议先导出本地备份。'))return;
+      state.data=preserveLedgerSchema(data.payload);saveWorkspaceData();render();cfStatus('旧台账已恢复至本机，尚未上传新云端','ok');
+    }catch(e){cfStatus('旧云端读取失败：'+e.message,'err');}}
+    async function migrateLocalVideosToSupabase(){if(!cfConfig||!cfChecked)return cfStatus('请先连接并检查新云端','err');if(cfBusy)return;if(!confirm('迁移当前台账中的本地媒体及仍可读取的旧链接？不会删除旧云端。'))return;
+      cfBusy=true;let good=0,bad=0,missing=[];try{await hydrateMediaFromIndexedDb();
+      for(const b of state.data.batches){for(const v of b.videos||[]){for(const [field,slot] of [['thumbUrl','cover'],['mainUrl','main'],['rawUrl','raw']]){
+        const old=v[field]||'';if(old.startsWith(cfConfig.url+'/media/'))continue;
+        let blob=slot==='cover'?(old.startsWith('data:')?dataUrlToBlob(old):null):sessionMediaBlobs[v.id+'::'+slot];
+        if(!blob && /^https?:/.test(old)){try{const r=await fetch(old);if(r.ok)blob=await r.blob();}catch(_){}}
+        if(!blob){if(old||slot==='main'||(slot==='raw'&&v.rawFileName)){bad++;missing.push(b.title+' / '+v.name+' / '+slot);}continue;}
+        const ext=slot==='cover'?'jpg':((v.name||'').split('.').pop()||'mp4');const url=await uploadBlobToSupabaseStorage(blob,`migration/${encodeURIComponent(b.id)}/${encodeURIComponent(v.id)}_${slot}.${ext}`,blob.type||'application/octet-stream');if(url){v[field]=url;good++;}else{bad++;missing.push(b.title+' / '+v.name+' / '+slot);}
+        cfStatus('迁移中：成功 '+good+'，失败或缺失 '+bad,'busy');
+      }} }
+      saveWorkspaceData();await workspacePersistQueue;render();
+      // template files are migrated through the existing finance upload function, or local cached template.
+      for(const slot of ['contract','invoice']){try{const buf=await loadDocxTemplateArrayBuffer(slot);if(buf){const name=financeState[slot+'TplName']||slot+'.docx';await saveDocxTemplateBlob(slot,buf,name);}}catch(_){}}
+    }finally{cfBusy=false;}
+    const ok=await syncNowToSupabase(false);cfStatus(`媒体迁移成功 ${good}，失败/缺失 ${bad}；台账${ok?'已同步':'未同步'}。`+(missing.length?'\n'+missing.join('\n'):''),bad||!ok?'err':'ok');}
 
     /**
      * =========================================================================
-     * 2. 本地 IndexedDB 离线缓存（作为无网络时的双保险缓冲）
+     * 2. 本地 IndexedDB 离线缓存
      * =========================================================================
      */
     function openMediaDb() {
@@ -1259,17 +816,14 @@
       }
     }
 
-    /**
-     * 获取当前可播放的视频地址：优先使用云端 Supabase Storage 永久直链，其次回退本机 Blob 缓存
-     */
     function getPlayableMediaUrls(videoObj) {
       if (!videoObj) return { mainUrl: '', rawUrl: '' };
       const vid = typeof videoObj === 'string' ? videoObj : videoObj.id;
       const cloudMain = typeof videoObj === 'object' ? (videoObj.mainUrl || '') : '';
       const cloudRaw = typeof videoObj === 'object' ? (videoObj.rawUrl || '') : '';
       return {
-        mainUrl: cloudMain || sessionMediaUrls[`${vid}::main`] || '',
-        rawUrl: cloudRaw || sessionMediaUrls[`${vid}::raw`] || ''
+        mainUrl: sessionMediaUrls[`${vid}::main`] || cloudMain || '',
+        rawUrl: sessionMediaUrls[`${vid}::raw`] || cloudRaw || ''
       };
     }
 
@@ -2029,7 +1583,7 @@
 
     /**
      * =========================================================================
-     * 6. 批次弹窗与 ZIP 一键智能拆包（同步上传到 Supabase Storage）
+     * 6. 批次弹窗与 ZIP 一键智能拆包（同步上传到 Cloudflare R2）
      * =========================================================================
      */
     function openBatchModal(batchId = null, defaultCategory = 'kol') {
@@ -2042,7 +1596,7 @@
 
       document.getElementById('zipProgressWrap').classList.add('hidden');
       document.getElementById('zipParseStatus').textContent = getSupabaseConfig()
-        ? '已连接 Supabase：解析后将自动把视频与人物封面上传至云端存储'
+        ? '已连接 Cloudflare：解析后将自动把视频与人物封面上传至云端存储'
         : '自动拆分并智能提取人物出镜画面作为封面预览';
       const costField = document.getElementById('batchCostField');
       if (costField) costField.classList.toggle('hidden', defaultCategory === 'reedit');
@@ -2150,7 +1704,7 @@
 
       await persistMediaBlob(video.id, 'raw', file);
       if (getSupabaseConfig()) {
-        showToast('正在上传原视频到 Supabase Storage...');
+        showToast('正在上传原视频到 Cloudflare R2...');
         const ext = (file.name || '').split('.').pop() || 'mp4';
         const cloudRaw = await uploadBlobToSupabaseStorage(file, `videos/${batchId}/${video.id}_raw.${ext}`, file.type || 'video/mp4');
         if (cloudRaw) video.rawUrl = cloudRaw;
@@ -2176,7 +1730,7 @@
         <div class="flex items-start gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200/80">
           <div class="w-12 h-16 rounded overflow-hidden shrink-0 flex items-center justify-center text-[10px] font-bold text-slate-600 bg-slate-200 relative">
             ${v.thumbUrl ? `<img src="${v.thumbUrl}" class="w-full h-full object-cover" />` : `#${idx + 1}`}
-            ${cloudMainReady ? `<span class="absolute top-1 left-1 w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-white" title="已传至 Supabase"></span>` : ''}
+            ${cloudMainReady ? `<span class="absolute top-1 left-1 w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-white" title="已传至 Cloudflare"></span>` : ''}
           </div>
           <div class="flex-1 min-w-0 space-y-1.5">
             <input type="text" value="${escapeHtml(v.name)}" onchange="updateDraftVideo(${idx}, 'name', this.value); autoSetDraftFormat(${idx})" class="w-full text-xs font-medium text-slate-800 bg-transparent border-b border-transparent focus:border-indigo-400 focus:outline-none truncate" />
@@ -2345,7 +1899,7 @@
           titleInput.value = inferredBatchTitle;
         }
         statusText.textContent = hasSupabase
-          ? `已提取 ${state.draftVideos.length} 条视频并同步至 Supabase 云存储`
+          ? `已提取 ${state.draftVideos.length} 条视频并同步至 Cloudflare 云存储`
           : `已识别 ${state.draftVideos.length} 条上传视频并生成人物封面`;
         renderDraftVideoList();
       }
@@ -2416,7 +1970,7 @@
       saveWorkspaceData();
       closeBatchModal();
       render();
-      showToast(getSupabaseConfig() ? '批次已保存并同步至 Supabase' : '批次已保存');
+      showToast(getSupabaseConfig() ? '批次已保存本机，请手动同步台账' : '批次已保存');
     }
 
     function deleteBatch(batchId) {
@@ -2432,7 +1986,7 @@
 
     /**
      * =========================================================================
-     * 7. 批次详情播放器与双轨打包下载（优先从 Supabase Storage 获取真实 MP4）
+     * 7. 批次详情播放器与双轨打包下载
      * =========================================================================
      */
     function openBatchDetail(batchId, videoId = null, sourceMode = 'main') {
@@ -2539,7 +2093,7 @@
           <div class="lg:col-span-7 p-5 bg-white space-y-3">
             <div class="flex items-center justify-between">
               <span class="text-xs font-bold text-slate-800">上传视频明细（${videos.length} 条）</span>
-              <span class="text-[11px] text-slate-400">绿点表示已存 Supabase 云端</span>
+              <span class="text-[11px] text-slate-400">绿点表示已存 Cloudflare 云端</span>
             </div>
 
             <div class="space-y-2 max-h-[500px] overflow-y-auto pr-1">
@@ -2601,7 +2155,7 @@
         const info = await inspectVideoBlob(file);
         vid.duration = info.duration;
         if (hasSupabase) {
-          showToast('正在上传成片视频与封面到 Supabase...');
+          showToast('正在上传成片视频与封面到 Cloudflare...');
           const ext = (file.name || '').split('.').pop() || 'mp4';
           const [cloudMain, cloudCover] = await Promise.all([
             uploadBlobToSupabaseStorage(file, `videos/${batchId}/${videoId}_main.${ext}`, file.type || 'video/mp4'),
@@ -2617,7 +2171,7 @@
 
       if (vid && slot === 'raw') {
         if (hasSupabase) {
-          showToast('正在上传原视频到 Supabase...');
+          showToast('正在上传原视频到 Cloudflare...');
           const ext = (file.name || '').split('.').pop() || 'mp4';
           const cloudRaw = await uploadBlobToSupabaseStorage(file, `videos/${batchId}/${videoId}_raw.${ext}`, file.type || 'video/mp4');
           if (cloudRaw) vid.rawUrl = cloudRaw;
@@ -2630,7 +2184,7 @@
       saveWorkspaceData();
       render();
       openBatchDetail(batchId, videoId, slot);
-      showToast(hasSupabase ? '视频已上传并同步至 Supabase' : (slot === 'raw' ? '原视频已关联' : '上传视频已关联'));
+      showToast(hasSupabase ? '视频已关联，请检查云端状态并手动同步台账' : (slot === 'raw' ? '原视频已关联' : '上传视频已关联'));
     }
 
     function updateVideoFormat(batchId, videoId, format) {
@@ -2655,9 +2209,6 @@
       }
     }
 
-    /**
-     * 双轨打包下载：优先拉取 Supabase Storage 云端视频或本机缓存 Blob 打包成真实 ZIP
-     */
     async function downloadBatchZip(batchId, packageType = 'main') {
       const batch = state.data.batches.find(b => b.id === batchId);
       if (!batch) return;
@@ -2709,7 +2260,7 @@
 
       if (!packedVideoCount) {
         showToast(isRawPack
-          ? '没有找到可打包的原视频文件，请先上传原视频到 Supabase'
+          ? '没有找到可打包的原视频文件，请先上传原视频到 Cloudflare'
           : '没有找到可打包的成片文件，请先上传 ZIP 视频或点击「迁移本地数据上云」');
         return;
       }
@@ -2863,7 +2414,7 @@
       a.download = `创意视频台账_${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(a);
       a.click();
-      document.body.removeChild(a);
+      a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1500);
       showToast('台账 JSON 已导出');
     }
@@ -2875,7 +2426,6 @@
       showToast('已恢复默认示例数据');
     }
 
-    // 拖拽上传 ZIP 监听
     const dropZone = document.getElementById('zipDropZone');
     if (dropZone) {
       ['dragenter', 'dragover'].forEach(evtName => {
@@ -2898,10 +2448,9 @@
       });
     }
 
-
     /**
      * =========================================================================
-     * 9. 合同签署 & 财务请款中心（Word 合同生成 + Word Invoice 生成 + 视频验收拼图）
+     * 9. 合同签署 & 财务请款中心（Word 合同 + 手写签名贴 Stamp + 末页贴证件照 + Invoice + 拼图）
      * =========================================================================
      */
     const COMPANY_ENTITIES = {
@@ -2931,7 +2480,7 @@
     const TODAY_ISO = new Date().toISOString().slice(0, 10);
 
     const financeState = {
-      subTab: 'contract', // 'contract' | 'invoice' | 'collage'
+      subTab: 'contract',
       selectedBatchId: '',
       batchSearchKeyword: '',
       selectedAgencyId: '',
@@ -2944,7 +2493,6 @@
       collageWidth: 1600,
       collageShowLabels: true,
       collageLocalFiles: [],
-      // Form values cache (all dates stored as YYYY-MM-DD for native date picker)
       form: {
         product: 'Habi',
         companyName: COMPANY_ENTITIES['Habi'].name,
@@ -2972,7 +2520,13 @@
         influencerHandle: 'N/A',
         otherRequirements: 'N/A',
         agencyIdNote: '',
-        // Invoice specific
+        // 手写签名与中介证件照状态
+        signatureStyle: 'cursive', // 'cursive' | 'brush' | 'italic'
+        signatureSeed: 1,
+        customSignatureDataUrl: '',
+        agencyIdPhotoDataUrl: '',
+        agencyIdPhotoName: '',
+        // Invoice specific（独立于合同的手写签字与签名名字）
         invoiceNo: `${TODAY_ISO.replace(/-/g, '')}00000001`,
         invoiceDate: TODAY_ISO,
         billToName: 'CAN ÖZGÜR KARA',
@@ -2981,7 +2535,11 @@
         accountName: '',
         accountNo: '',
         swiftCode: '',
-        iban: ''
+        iban: '',
+        invSignerName: '',
+        invSignatureStyle: 'cursive',
+        invSignatureSeed: 1,
+        invCustomSignatureDataUrl: ''
       }
     };
 
@@ -2993,6 +2551,207 @@
     function formatIsoDateForInvoice(isoStr) {
       if (!isoStr) return '';
       return isoStr.replace(/-/g, '.');
+    }
+
+    /**
+     * 根据中介名称生成真实感手写签字 PNG DataURL（支持多种笔迹风格与随机微调种子）
+     */
+    function buildHandwrittenSignatureDataUrl(rawName, style = 'cursive', seed = 1) {
+      const text = (rawName || '').trim() || 'Authorized Signer';
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 200;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // 根据名称与种子生成微小的连笔倾斜与笔画起伏，让每次签字更有自然手写感
+      let hash = seed * 97;
+      for (let i = 0; i < text.length; i++) {
+        hash = ((hash << 5) - hash) + text.charCodeAt(i);
+        hash |= 0;
+      }
+      const jitterY = ((Math.abs(hash) % 9) - 4) * 0.8;
+      const slantDeg = style === 'brush' ? -8 : (style === 'italic' ? -14 : -11);
+
+      ctx.save();
+      ctx.translate(48, 122 + jitterY);
+      ctx.transform(1, 0, Math.tan((slantDeg * Math.PI) / 180), 1, 0, 0);
+
+      const fontSize = text.length > 22 ? 42 : (text.length > 14 ? 50 : 60);
+      const fontFamily = style === 'brush'
+        ? '"Dancing Script", "Caveat", cursive, sans-serif'
+        : style === 'italic'
+          ? '"Caveat", "Dancing Script", cursive, sans-serif'
+          : '"Dancing Script", "Caveat", cursive, sans-serif';
+
+      ctx.font = `${style === 'brush' ? '700' : '600'} ${fontSize}px ${fontFamily}`;
+      ctx.textBaseline = 'middle';
+
+      // 墨水底层微晕染
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
+      ctx.lineWidth = style === 'brush' ? 4.2 : 2.6;
+      ctx.strokeText(text, 0, 0);
+
+      // 主钢笔/签字笔墨迹（深蓝黑签字笔质感）
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText(text, 0, 0);
+
+      // 签名底部自然收尾连笔挥毫线
+      const textWidth = Math.min(480, Math.max(120, ctx.measureText(text).width));
+      ctx.beginPath();
+      const waveOffset = ((Math.abs(hash) % 12) - 6);
+      ctx.moveTo(4, fontSize * 0.46 + waveOffset * 0.3);
+      ctx.bezierCurveTo(
+        textWidth * 0.35,
+        fontSize * 0.58 + waveOffset,
+        textWidth * 0.72,
+        fontSize * 0.28 - waveOffset * 0.5,
+        textWidth + 24,
+        fontSize * 0.36
+      );
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.68)';
+      ctx.lineWidth = style === 'brush' ? 2.6 : 1.8;
+      ctx.stroke();
+
+      ctx.restore();
+      return canvas.toDataURL('image/png');
+    }
+
+    function getActiveSignatureDataUrl() {
+      if (financeState.form.customSignatureDataUrl) {
+        return financeState.form.customSignatureDataUrl;
+      }
+      const signerName = financeState.form.agencyName || financeState.form.agencyContactName || 'Authorized Signer';
+      return buildHandwrittenSignatureDataUrl(
+        signerName,
+        financeState.form.signatureStyle || 'cursive',
+        financeState.form.signatureSeed || 1
+      );
+    }
+
+
+    function getInvoiceSignerName() {
+      const f = financeState.form;
+      return (f.invSignerName || f.accountName || f.agencyName || '').trim() || 'Authorized Signer';
+    }
+
+    function getActiveInvoiceSignatureDataUrl() {
+      const f = financeState.form;
+      if (f.invCustomSignatureDataUrl) {
+        return f.invCustomSignatureDataUrl;
+      }
+      return buildHandwrittenSignatureDataUrl(
+        getInvoiceSignerName(),
+        f.invSignatureStyle || 'cursive',
+        f.invSignatureSeed || 1
+      );
+    }
+
+    function updateInvoiceSignaturePreview() {
+      const box = document.getElementById('inv_sigPreviewBox');
+      if (!box) return;
+      const dataUrl = getActiveInvoiceSignatureDataUrl();
+      const signerName = getInvoiceSignerName();
+      box.innerHTML = `
+        <img src="${dataUrl}" alt="${escapeHtml(signerName)} Invoice 手写签字" class="max-h-14 max-w-full object-contain mx-auto select-none" />
+      `;
+    }
+
+    async function handleUploadInvoiceCustomSignature(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file || !file.type.startsWith('image/')) return;
+      try {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+        financeState.form.invCustomSignatureDataUrl = dataUrl;
+        updateInvoiceSignaturePreview();
+        showToast('已载入 Invoice 专属手写签字图片');
+      } catch (_) {
+        showToast('Invoice 签字图片上传失败');
+      }
+      event.target.value = '';
+    }
+
+    function updateHandwrittenSignaturePreview() {
+      const box = document.getElementById('fin_sigPreviewBox');
+      if (!box) return;
+      const dataUrl = getActiveSignatureDataUrl();
+      const signerName = financeState.form.agencyName || financeState.form.agencyContactName || 'Authorized Signer';
+      box.innerHTML = `
+        <img src="${dataUrl}" alt="${escapeHtml(signerName)} 手写签字" class="max-h-24 max-w-full object-contain mx-auto select-none" />
+      `;
+    }
+
+    async function handleUploadAgencyIdPhoto(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file || !file.type.startsWith('image/')) return;
+      try {
+        const rawDataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 1400;
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          financeState.form.agencyIdPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.88);
+          financeState.form.agencyIdPhotoName = file.name;
+          renderFinanceView();
+          showToast(`已载入中介证件照：${file.name}`);
+        };
+        img.onerror = () => showToast('证件照读取失败，请更换图片');
+        img.src = rawDataUrl;
+      } catch (_) {
+        showToast('证件照上传失败');
+      }
+      event.target.value = '';
+    }
+
+    async function handleUploadCustomSignature(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file || !file.type.startsWith('image/')) return;
+      try {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+        financeState.form.customSignatureDataUrl = dataUrl;
+        renderFinanceView();
+        showToast('已载入自定义手写签字图片');
+      } catch (_) {
+        showToast('签字图片上传失败');
+      }
+      event.target.value = '';
+    }
+
+    function clearAgencyIdPhoto() {
+      financeState.form.agencyIdPhotoDataUrl = '';
+      financeState.form.agencyIdPhotoName = '';
+      renderFinanceView();
+      showToast('已移除中介证件照');
+    }
+
+    function clearCustomSignature() {
+      financeState.form.customSignatureDataUrl = '';
+      renderFinanceView();
+      showToast('已切回按中介姓名自动生成手写签字');
     }
 
     async function saveDocxTemplateBlob(slot, arrayBuffer, fileName) {
@@ -3017,6 +2776,7 @@
         const blob = new Blob([arrayBuffer], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
         const pubUrl = await uploadBlobToSupabaseStorage(blob, `templates/${slot}_template.docx`, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
         if (pubUrl) {
+          state.data.cloudTemplates ||= {}; state.data.cloudTemplates[slot]={url:pubUrl,name:fileName}; saveWorkspaceData();
           if (slot === 'contract') {
             financeState.contractTplUrl = pubUrl;
             localStorage.setItem('kol_tpl_contract_url', pubUrl);
@@ -3048,7 +2808,7 @@
         const resp = await fetch(cloudUrl);
         if (resp.ok) {
           const buf = await resp.arrayBuffer();
-          await saveDocxTemplateBlob(slot, buf, slot === 'contract' ? '云端合同模版.docx' : '云端Invoice模版.docx');
+          // Read only: do not re-upload a downloaded template.
           return buf;
         }
       }
@@ -3187,6 +2947,7 @@
         f.influencerHandle = getVal('fin_influencerHandle', f.influencerHandle);
         f.otherRequirements = getVal('fin_otherRequirements', f.otherRequirements);
         f.agencyIdNote = getVal('fin_agencyIdNote', f.agencyIdNote);
+        f.signatureStyle = getVal('fin_sigStyle', f.signatureStyle);
       }
       if (document.getElementById('inv_invoiceNo')) {
         f.invoiceNo = getVal('inv_invoiceNo', f.invoiceNo);
@@ -3199,7 +2960,158 @@
         f.accountNo = getVal('inv_accountNo', f.accountNo);
         f.swiftCode = getVal('inv_swiftCode', f.swiftCode);
         f.iban = getVal('inv_iban', f.iban);
+        f.invSignerName = getVal('inv_signerName', f.invSignerName);
+        f.invSignatureStyle = getVal('inv_sigStyle', f.invSignatureStyle);
       }
+    }
+
+    /**
+     * 将 PNG/JPEG DataURL 图片嵌入 Word (.docx) OOXML 包并返回更新后的 PizZip 实例
+     */
+    function embedImageIntoDocxZip(zip, dataUrl, relId, mediaFileName, widthPx, heightPx) {
+      const mimeMatch = dataUrl.match(/^data:image\/([a-zA-Z0-9+]+);base64,(.+)$/);
+      if (!mimeMatch) return null;
+      const extRaw = mimeMatch[1].toLowerCase().replace('jpeg', 'jpg');
+      const ext = extRaw === 'png' ? 'png' : 'jpg';
+      const contentType = ext === 'png' ? 'image/png' : 'image/jpeg';
+      const base64Bytes = mimeMatch[2];
+      const safeFileName = `${mediaFileName}.${ext}`;
+
+      // 1. 写入 word/media/xxx
+      zip.file(`word/media/${safeFileName}`, base64Bytes, { base64: true });
+
+      // 2. 确保 [Content_Types].xml 包含该扩展名
+      let ctXml = zip.file('[Content_Types].xml')?.asText() || '';
+      if (!new RegExp(`Extension="${ext}"`, 'i').test(ctXml)) {
+        ctXml = ctXml.replace(
+          /<\/Types\s*>/i,
+          `<Default Extension="${ext}" ContentType="${contentType}"/></Types>`
+        );
+        zip.file('[Content_Types].xml', ctXml);
+      }
+
+      // 3. 确保 word/_rels/document.xml.rels 包含图片关系 rId
+      let relsXml = zip.file('word/_rels/document.xml.rels')?.asText() || '';
+      const relEntry = `<Relationship Id="${relId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${safeFileName}"/>`;
+      if (!relsXml.includes(`Id="${relId}"`)) {
+        if (/<\/Relationships\s*>/i.test(relsXml)) {
+          relsXml = relsXml.replace(/<\/Relationships\s*>/i, `${relEntry}</Relationships>`);
+        } else {
+          relsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relEntry}</Relationships>`;
+        }
+        zip.file('word/_rels/document.xml.rels', relsXml);
+      }
+
+      // 4. 转换尺寸为 EMU（1 inch = 914400 EMU, 假设 96 DPI -> 1 px = 9525 EMU）
+      const cx = Math.round(widthPx * 9525);
+      const cy = Math.round(heightPx * 9525);
+      const docPrId = Math.floor(1000 + Math.random() * 89000);
+
+      return `<w:r xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${docPrId}" name="${escapeHtml(safeFileName)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${docPrId}" name="${escapeHtml(safeFileName)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${relId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+    }
+
+    /**
+     * 在 word/document.xml 中将手写签字图片贴到 stamp / 签名区域，并在合同最末页追加中介身份照片页
+     */
+    function injectSignatureAndIdPhotoIntoDocumentXml(zip, signatureDataUrl, idPhotoDataUrl, f) {
+      let docXml = zip.file('word/document.xml')?.asText();
+      if (!docXml) return;
+
+      // A. 仅贴入中介手写签字（合同中出现 2 处中介 signature，绝不贴到甲方/公司侧）
+      if (signatureDataUrl) {
+        const sigRunXml1 = embedImageIntoDocxZip(zip, signatureDataUrl, 'rIdSig901', 'agency_signature_1', 175, 52);
+        const sigRunXml2 = embedImageIntoDocxZip(zip, signatureDataUrl, 'rIdSig903', 'agency_signature_2', 175, 52);
+
+        if (sigRunXml1 || sigRunXml2) {
+          let sigSlotIndex = 0;
+          const nextSigRun = () => {
+            const run = sigSlotIndex === 0 ? (sigRunXml1 || sigRunXml2) : (sigRunXml2 || sigRunXml1);
+            sigSlotIndex++;
+            return run;
+          };
+
+          // 1) 优先替换模板中明确写在右侧/中介栏的 __AGENCY_SIG_PLACEHOLDER__ 标记
+          if (docXml.includes('__AGENCY_SIG_PLACEHOLDER__')) {
+            docXml = docXml.replace(/__AGENCY_SIG_PLACEHOLDER__/g, () => nextSigRun());
+          }
+
+          // 2) 若仍不足 2 处，则在左右分栏的签名表格行（<w:tr>）中，只定位属于中介/乙方的那一列（通常是右列，且不含甲方公司名）
+          if (sigSlotIndex < 2) {
+            const compName = (f.companyName || '').trim().toLowerCase();
+            const agName = (f.agencyName || f.agencyContactName || '').trim().toLowerCase();
+
+            const trRegex = /<w:tr\b[^>]*>[\s\S]*?<\/w:tr>/gi;
+            docXml = docXml.replace(trRegex, (trBlock) => {
+              if (sigSlotIndex >= 2) return trBlock;
+              const trText = trBlock.replace(/<[^>]+>/g, ' ');
+              if (!/\bsignature\b/i.test(trText)) return trBlock;
+
+              const tcMatches = [...trBlock.matchAll(/<w:tc\b[^>]*>[\s\S]*?<\/w:tc>/gi)];
+              if (tcMatches.length >= 2) {
+                // 找出包含 signature 且非甲方的单元格（左右分栏时，右列 index >= 1 优先）
+                let targetIdx = -1;
+                for (let i = tcMatches.length - 1; i >= 0; i--) {
+                  const cellPlain = tcMatches[i][0].replace(/<[^>]+>/g, ' ').toLowerCase();
+                  const isComp = (compName && cellPlain.includes(compName)) || /for and on behalf of\s*[【\[]?\s*(aurore|patti|fuconnect|billionaire)/i.test(cellPlain);
+                  const isAg = (agName && cellPlain.includes(agName)) || /for and on behalf of\s*[【\[]?\s*\{\{?\s*agency_name/i.test(cellPlain);
+                  if (!isComp && (isAg || i >= 1) && /signature/i.test(cellPlain)) {
+                    targetIdx = i;
+                    break;
+                  }
+                }
+                if (targetIdx === -1) {
+                  for (let i = tcMatches.length - 1; i >= 0; i--) {
+                    const cellPlain = tcMatches[i][0].replace(/<[^>]+>/g, ' ').toLowerCase();
+                    const isComp = (compName && cellPlain.includes(compName)) || /for and on behalf of\s*[【\[]?\s*(aurore|patti|fuconnect|billionaire)/i.test(cellPlain);
+                    if (!isComp && i >= 1) {
+                      targetIdx = i;
+                      break;
+                    }
+                  }
+                }
+
+                if (targetIdx !== -1) {
+                  const oldTc = tcMatches[targetIdx][0];
+                  if (!oldTc.includes('rIdSig901') && !oldTc.includes('rIdSig903')) {
+                    const run = nextSigRun();
+                    const updatedTc = oldTc.replace(/<\/w:tc\s*>$/i, `<w:p><w:r>${run}</w:r></w:p></w:tc>`);
+                    let replacedOnce = false;
+                    return trBlock.replace(/<w:tc\b[^>]*>[\s\S]*?<\/w:tc>/gi, (m) => {
+                      if (!replacedOnce && m === oldTc) {
+                        replacedOnce = true;
+                        return updatedTc;
+                      }
+                      return m;
+                    });
+                  }
+                }
+              }
+              return trBlock;
+            });
+          }
+        }
+      }
+
+      // B. 在合同最后一页下面新增中介身份照片板块（分页符 + 证件照与中介主体信息）
+      const idPhotoRunXml = idPhotoDataUrl
+        ? embedImageIntoDocxZip(zip, idPhotoDataUrl, 'rIdIdPhoto902', 'agency_id_photo', 430, 270)
+        : '';
+
+      const safeAgencyName = escapeHtml(f.agencyName || f.agencyContactName || 'N/A');
+      const safeEntityInfo = escapeHtml(f.agencyEntityType || 'N/A');
+      const safeCountry = escapeHtml(f.agencyCountry || 'N/A');
+
+      const appendixXml = [
+        `<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:r><w:br w:type="page"/></w:r></w:p>`,
+        `<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:pPr><w:spacing w:before="120" w:after="160"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="28"/><w:color w:val="0F172A"/></w:rPr><w:t>APPENDIX B - AGENCY IDENTIFICATION DOCUMENT</w:t></w:r></w:p>`,
+        `<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:pPr><w:spacing w:after="120"/></w:pPr><w:r><w:rPr><w:sz w:val="20"/><w:color w:val="334155"/></w:rPr><w:t xml:space="preserve">Agency / Signatory Name: ${safeAgencyName}    |    ID / Entity: ${safeEntityInfo}    |    Country: ${safeCountry}</w:t></w:r></w:p>`,
+        idPhotoRunXml
+          ? `<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:pPr><w:jc w:val="center"/><w:spacing w:before="160" w:after="120"/></w:pPr>${idPhotoRunXml}</w:p>`
+          : `<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:pPr><w:spacing w:before="160" w:after="120"/></w:pPr><w:r><w:rPr><w:i/><w:sz w:val="20"/><w:color w:val="64748B"/></w:rPr><w:t>[Agency ID Photo Not Attached]</w:t></w:r></w:p>`
+      ].join('');
+
+      docXml = docXml.replace(/<\/w:body\s*>/i, `${appendixXml}</w:body>`);
+      zip.file('word/document.xml', docXml);
     }
 
     async function generateContractDocx() {
@@ -3219,6 +3131,7 @@
       const formattedExpiryDate = formatIsoDateForContract(f.expiryDate) || '2030/12/31';
       const formattedDeliveryDeadline = f.deliveryDeadline ? formatIsoDateForContract(f.deliveryDeadline) : '          ';
       const formattedPostingDeadline = f.postingDeadline ? formatIsoDateForContract(f.postingDeadline) : 'N/A';
+      const signatureDataUrl = getActiveSignatureDataUrl();
 
       try {
         const zip = new PizZip(buf);
@@ -3227,6 +3140,11 @@
           linebreaks: true,
           nullGetter: () => ''
         });
+
+        // 先把模板里显式写的 {handwritten_signature} 替换成独立标记，防止 docxtemplater 当作空字段抹掉
+        let preXml = zip.file('word/document.xml')?.asText() || '';
+        preXml = preXml.replace(/\{\{\s*handwritten_signature\s*\}\}|\{\s*handwritten_signature\s*\}/gi, '__AGENCY_SIG_PLACEHOLDER__');
+        zip.file('word/document.xml', preXml);
 
         doc.render({
           effective_date: formattedEffectiveDate,
@@ -3259,7 +3177,10 @@
           agency_id_note: f.agencyIdNote || ''
         });
 
-        const outBlob = doc.getZip().generate({
+        const renderedZip = doc.getZip();
+        injectSignatureAndIdPhotoIntoDocumentXml(renderedZip, signatureDataUrl, f.agencyIdPhotoDataUrl, f);
+
+        const outBlob = renderedZip.generate({
           type: 'blob',
           mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
         });
@@ -3274,7 +3195,7 @@
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 5000);
-        showToast(`合同已生成并下载：${fileName}`);
+        showToast(`合同已生成（含手写签字与末页证件照）：${fileName}`);
       } catch (err) {
         console.error('合同生成失败:', err);
         showToast(`合同生成失败：${err.message}`);
@@ -3298,6 +3219,42 @@
 
       try {
         const zip = new PizZip(buf);
+
+        // 先在 XML 层面合并 Word 拆分的占位符（如 <w:t>{</w:t><w:t>handwritten_signature</w:t><w:t>}</w:t>）
+        // 注意：只替换占位符本身，保留同一行前面的 Account Name: {account_name} 和空格/制表符！
+        const normalizeInvoiceSigPlaceholders = (xmlStr) => {
+          let out = String(xmlStr || '');
+          const tokenNames = [
+            'handwritten_signature',
+            'invoice_signature',
+            'agency_signature',
+            'signature_img',
+            'signature_image',
+            'sign_image',
+            'signature'
+          ];
+          for (const tok of tokenNames) {
+            const lettersPattern = tok
+              .split('')
+              .map(ch => ch === '_' ? '_(?:<[^>]+>\s*)*' : `${ch}(?:<[^>]+>\s*)*`)
+              .join('');
+            out = out.replace(new RegExp(`\{\{\s*${tok}\s*\}\}|\{\s*${tok}\s*\}`, 'gi'), '__INVOICE_SIG_PLACEHOLDER__');
+            out = out.replace(new RegExp(`\{\s*(?:<[^>]+>\s*)*${lettersPattern}\s*\}`, 'gi'), '__INVOICE_SIG_PLACEHOLDER__');
+          }
+          return out;
+        };
+
+        const xmlPartNames = Object.keys(zip.files).filter(
+          name => /^word\/(document|header\d+|footer\d+)\.xml$/i.test(name)
+        );
+        for (const partName of xmlPartNames) {
+          const rawPartXml = zip.file(partName)?.asText() || '';
+          const cleanedPartXml = normalizeInvoiceSigPlaceholders(rawPartXml);
+          if (cleanedPartXml !== rawPartXml) {
+            zip.file(partName, cleanedPartXml);
+          }
+        }
+
         const doc = new window.docxtemplater(zip, {
           paragraphLoop: true,
           linebreaks: true,
@@ -3305,6 +3262,9 @@
         });
 
         const beneficiary = (f.accountName || f.agencyName || 'AGENCY NAME').toUpperCase();
+        const signatureDataUrl = getActiveInvoiceSignatureDataUrl();
+        const signerLabel = getInvoiceSignerName();
+
         doc.render({
           agency_beneficiary_name: beneficiary,
           invoice_no: f.invoiceNo,
@@ -3317,10 +3277,74 @@
           account_name: f.accountName || beneficiary,
           account_no: f.accountNo || '',
           swift_code: f.swiftCode || '',
-          iban: f.iban || ''
+          iban: f.iban || '',
+          handwritten_signature: '__INVOICE_SIG_PLACEHOLDER__',
+          signature: '__INVOICE_SIG_PLACEHOLDER__'
         });
 
-        const outBlob = doc.getZip().generate({
+        const renderedInvZip = doc.getZip();
+        if (signatureDataUrl) {
+          const renderedParts = Object.keys(renderedInvZip.files).filter(
+            name => /^word\/(document|header\d+|footer\d+)\.xml$/i.test(name)
+          );
+          let sigRelCounter = 905;
+          let placedAny = false;
+
+          for (const partName of renderedParts) {
+            let partXml = renderedInvZip.file(partName)?.asText() || '';
+            if (!partXml) continue;
+
+            // 尺寸控制在 135x40 px，与 Account Name 同行内联放置时不会撑破行高或挤到第二页
+            const invSigRun = embedImageIntoDocxZip(
+              renderedInvZip,
+              signatureDataUrl,
+              `rIdInvSig${sigRelCounter}`,
+              `invoice_signature_${sigRelCounter}`,
+              135,
+              40
+            );
+            sigRelCounter++;
+            if (!invSigRun) continue;
+
+            if (partXml.includes('__INVOICE_SIG_PLACEHOLDER__')) {
+              // 情况 A：占位符在 <w:t>...</w:t> 文本节点内 -> 拆开该 <w:t>，在原位置精准插入 <w:drawing>（不删除同行的 Account Name！）
+              partXml = partXml.replace(/<w:t\b([^>]*)>([^<]*__INVOICE_SIG_PLACEHOLDER__[^<]*)<\/w:t>/g, (fullMatch, tAttrs, textInside) => {
+                placedAny = true;
+                const segments = textInside.split('__INVOICE_SIG_PLACEHOLDER__');
+                let rebuilt = '';
+                for (let i = 0; i < segments.length; i++) {
+                  if (segments[i]) {
+                    rebuilt += `<w:t xml:space="preserve">${segments[i]}</w:t>`;
+                  }
+                  if (i < segments.length - 1) {
+                    rebuilt += `</w:r>${invSigRun}<w:r>`;
+                  }
+                }
+                return rebuilt;
+              });
+
+              // 清理拆分后可能产生的空 <w:r></w:r>
+              partXml = partXml.replace(/<w:r>\s*<\/w:r>/g, '');
+
+              // 情况 B：若有残留的非 <w:t> 包裹的标记，直接在原位置替换为 invSigRun
+              if (partXml.includes('__INVOICE_SIG_PLACEHOLDER__')) {
+                partXml = partXml.replace(/__INVOICE_SIG_PLACEHOLDER__/g, () => {
+                  placedAny = true;
+                  return invSigRun;
+                });
+              }
+            } else if (partName.toLowerCase() === 'word/document.xml' && !placedAny) {
+              // 仅当模板里确实没有任何签名占位符时，才走文末兜底
+              const fallbackSigParagraph = `<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:pPr><w:jc w:val="right"/><w:spacing w:before="120" w:after="20"/></w:pPr>${invSigRun}</w:p><w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:sz w:val="18"/><w:color w:val="475569"/></w:rPr><w:t>${escapeHtml(signerLabel)}</w:t></w:r></w:p>`;
+              partXml = partXml.replace(/<\/w:body\s*>/i, `${fallbackSigParagraph}</w:body>`);
+              placedAny = true;
+            }
+
+            renderedInvZip.file(partName, partXml);
+          }
+        }
+
+        const outBlob = renderedInvZip.generate({
           type: 'blob',
           mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
         });
@@ -3339,6 +3363,132 @@
       } catch (err) {
         console.error('Invoice 生成失败:', err);
         showToast(`Invoice 生成失败：${err.message}`);
+      }
+    }
+
+    async function generateInvoicePdf() {
+      syncFinanceFormFromDom();
+      const f = financeState.form;
+      const formattedInvoiceDate = formatIsoDateForInvoice(f.invoiceDate);
+      const beneficiary = (f.accountName || f.agencyName || 'AGENCY NAME').toUpperCase();
+      const signatureDataUrl = getActiveInvoiceSignatureDataUrl();
+      const safeAgency = (f.agencyName || 'Agency').replace(/[\/:*?"<>|]/g, '_');
+      const fileName = `Invoice_${f.product}_${safeAgency}_${f.invoiceNo}.pdf`;
+
+      showToast('正在生成单页 Invoice PDF，请稍候...');
+
+      const container = document.createElement('div');
+      container.style.position = 'fixed';
+      container.style.left = '-9999px';
+      container.style.top = '0';
+      container.style.width = '794px';
+      container.style.background = '#ffffff';
+      container.style.zIndex = '-1';
+
+      container.innerHTML = `
+        <div id="invoicePdfRoot" style="width: 794px; min-height: 1080px; box-sizing: border-box; padding: 56px 60px; background: #ffffff; color: #0f172a; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; flex-direction: column; justify-content: space-between;">
+          <div>
+            <!-- 顶部抬头 -->
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 22px;">
+              <div>
+                <div style="font-size: 24px; font-weight: 800; letter-spacing: 0.03em; color: #0f172a;">${escapeHtml(beneficiary)}</div>
+              </div>
+              <div style="text-align: right;">
+                <div style="font-size: 32px; font-weight: 800; letter-spacing: 0.08em; color: #0f172a; text-transform: uppercase;">INVOICE</div>
+                <div style="margin-top: 10px; font-size: 13px; color: #334155; line-height: 1.7;">
+                  <div><span style="font-weight: 700; color: #0f172a;">INVOICE #</span> [${escapeHtml(f.invoiceNo || '')}]</div>
+                  <div><span style="font-weight: 700; color: #0f172a;">DATE</span> [${escapeHtml(formattedInvoiceDate || '')}]</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- TO 付款方信息 -->
+            <div style="margin-top: 28px; margin-bottom: 28px;">
+              <div style="font-size: 12px; font-weight: 700; letter-spacing: 0.08em; color: #64748b; text-transform: uppercase; margin-bottom: 6px;">TO</div>
+              <div style="font-size: 16px; font-weight: 700; color: #0f172a;">${escapeHtml(f.billToName || 'CAN ÖZGÜR KARA')}</div>
+            </div>
+
+            <!-- 费用明细表格 -->
+            <table style="width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px;">
+              <thead>
+                <tr style="background-color: #f1f5f9; border-top: 1.5px solid #0f172a; border-bottom: 1.5px solid #0f172a;">
+                  <th style="text-align: left; padding: 12px 14px; font-weight: 700; color: #0f172a;">Description</th>
+                  <th style="text-align: right; padding: 12px 14px; font-weight: 700; color: #0f172a; width: 180px;">Amount（USD）</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr style="border-bottom: 1px solid #cbd5e1;">
+                  <td style="padding: 16px 14px; color: #1e293b; vertical-align: top;">${escapeHtml(f.itemDescription || 'Advertising fee')}</td>
+                  <td style="padding: 16px 14px; text-align: right; font-weight: 600; color: #0f172a; vertical-align: top;">${escapeHtml(String(f.totalAmount || 0))}</td>
+                </tr>
+                <tr style="background-color: #f8fafc; border-bottom: 2px solid #0f172a;">
+                  <td style="padding: 14px 14px; font-weight: 800; color: #0f172a; text-align: right;">Total</td>
+                  <td style="padding: 14px 14px; text-align: right; font-size: 16px; font-weight: 800; color: #0f172a;">${escapeHtml(String(f.totalAmount || 0))}</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <!-- Payment Details + 同行右侧手写签名 -->
+            <div style="margin-top: 34px; padding: 20px 22px; border: 1px solid #e2e8f0; border-radius: 10px; background: #f8fafc;">
+              <div style="font-size: 14px; font-weight: 800; color: #0f172a; margin-bottom: 14px; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px;">Payment Details</div>
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 20px;">
+                <div style="font-size: 13px; line-height: 1.9; color: #1e293b; flex: 1;">
+                  <div><span style="font-weight: 700; color: #0f172a;">Bank Name:</span> ${escapeHtml(f.bankName || '')}</div>
+                  <div><span style="font-weight: 700; color: #0f172a;">Account Name:</span> ${escapeHtml(f.accountName || beneficiary)}</div>
+                  <div><span style="font-weight: 700; color: #0f172a;">Account NO.:</span> ${escapeHtml(f.accountNo || '')}</div>
+                  <div><span style="font-weight: 700; color: #0f172a;">Swift code:</span> ${escapeHtml(f.swiftCode || '')}</div>
+                  <div><span style="font-weight: 700; color: #0f172a;">IBAN:</span> ${escapeHtml(f.iban || '')}</div>
+                </div>
+                ${signatureDataUrl ? `
+                  <div style="width: 200px; text-align: center; padding-top: 16px; flex-shrink: 0;">
+                    <img src="${signatureDataUrl}" style="max-width: 170px; max-height: 54px; object-fit: contain; display: block; margin: 0 auto;" />
+                    <div style="border-top: 1px solid #94a3b8; margin-top: 6px; padding-top: 4px; font-size: 11px; color: #64748b;">Authorized Signature</div>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+
+          <!-- 底部致谢 -->
+          <div style="margin-top: 36px; text-align: center; font-size: 14px; font-weight: 600; color: #334155;">
+            Thank you for your business!
+          </div>
+        </div>
+      `;
+
+      document.body.appendChild(container);
+      const element = container.querySelector('#invoicePdfRoot');
+
+      try {
+        if (window.html2pdf) {
+          await window.html2pdf()
+            .set({
+              margin: 0,
+              filename: fileName,
+              image: { type: 'jpeg', quality: 0.98 },
+              html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+              jsPDF: { unit: 'px', format: [794, 1123], orientation: 'portrait' }
+            })
+            .from(element)
+            .save();
+          showToast(`Invoice PDF 已生成并下载：${fileName}`);
+        } else {
+          // 降级方案：调用系统打印另存为 PDF
+          const printWin = window.open('', '_blank');
+          if (printWin) {
+            printWin.document.write(`<html><head><title>${escapeHtml(fileName)}</title></head><body style="margin:0;">${element.outerHTML}</body></html>`);
+            printWin.document.close();
+            printWin.focus();
+            setTimeout(() => { printWin.print(); }, 300);
+          } else {
+            showToast('PDF 引擎未加载完成，请稍候再试');
+          }
+        }
+      } catch (err) {
+        console.error('Invoice PDF 生成失败:', err);
+        showToast(`Invoice PDF 生成失败：${err.message}`);
+      } finally {
+        container.remove();
       }
     }
 
@@ -3538,6 +3688,9 @@
         `<option value="${a.id}" ${a.id === financeState.selectedAgencyId ? 'selected' : ''}>${escapeHtml(a.name)} ${a.legalName ? `(${escapeHtml(a.legalName)})` : ''}</option>`
       ).join('');
 
+      const sigPreviewUrl = getActiveSignatureDataUrl();
+      const invSigPreviewUrl = getActiveInvoiceSignatureDataUrl();
+
       container.innerHTML = `
         <!-- 顶部联动数据源与模板托管卡片 -->
         <div class="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-4">
@@ -3640,7 +3793,7 @@
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label class="block text-[11px] font-semibold text-slate-600 mb-1">中介名称 / 个人姓名 *</label>
-                  <input id="fin_agencyName" type="text" value="${escapeHtml(f.agencyName)}" placeholder="Yousef Mostafa Mohamed" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                  <input id="fin_agencyName" type="text" value="${escapeHtml(f.agencyName)}" oninput="financeState.form.agencyName = this.value; updateHandwrittenSignaturePreview();" placeholder="Yousef Mostafa Mohamed" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
                 </div>
                 <div>
                   <label class="block text-[11px] font-semibold text-slate-600 mb-1">身份ID / 主体性质</label>
@@ -3654,7 +3807,7 @@
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label class="block text-[11px] font-semibold text-slate-600 mb-1">Contact Name</label>
-                  <input id="fin_agencyContactName" type="text" value="${escapeHtml(f.agencyContactName)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                  <input id="fin_agencyContactName" type="text" value="${escapeHtml(f.agencyContactName)}" oninput="financeState.form.agencyContactName = this.value; updateHandwrittenSignaturePreview();" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
                 </div>
                 <div>
                   <label class="block text-[11px] font-semibold text-slate-600 mb-1">Email Address</label>
@@ -3671,7 +3824,7 @@
               </div>
             </div>
 
-            <!-- SOW 与结算条款（所有日期均为原生日期选择器） -->
+            <!-- SOW 与结算条款 -->
             <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
               <div class="text-xs font-bold text-slate-800">合作明细与结算条款（Appendix A - SOW）</div>
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -3737,6 +3890,76 @@
               <input type="hidden" id="fin_otherRequirements" value="${escapeHtml(f.otherRequirements)}" />
               <input type="hidden" id="fin_agencyIdNote" value="${escapeHtml(f.agencyIdNote)}" />
             </div>
+
+            <!-- 新增板块 1 & 2：手写签字贴入 Stamp + 合同最后一页粘贴中介身份照片 -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <!-- 中介手写签字生成器（贴入合同 Stamp） -->
+              <div class="p-4 rounded-xl bg-amber-50/40 border border-amber-200/80 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <div class="text-xs font-bold text-slate-900">中介手写签字（贴入合同中介 signature 处 · 共 2 处）</div>
+                    <p class="text-[11px] text-slate-500">按中介姓名自动生成手写笔迹，导出 Word 时自动贴入合同中 2 处中介 signature 位置（甲方不处理）</p>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" onclick="syncFinanceFormFromDom(); financeState.form.signatureSeed = (financeState.form.signatureSeed || 1) + 1; financeState.form.customSignatureDataUrl = ''; renderFinanceView();" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">换一笔</button>
+                    <label class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50 cursor-pointer">
+                      传签字图
+                      <input type="file" accept="image/*" class="hidden" onchange="syncFinanceFormFromDom(); handleUploadCustomSignature(event)" />
+                    </label>
+                    ${f.customSignatureDataUrl ? `<button type="button" onclick="syncFinanceFormFromDom(); clearCustomSignature();" class="px-2 py-1 rounded-lg text-[11px] text-rose-600 hover:bg-rose-50 cursor-pointer">还原自动</button>` : ''}
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-2">
+                  <label class="text-[11px] font-semibold text-slate-600">笔迹风格：</label>
+                  <select id="fin_sigStyle" onchange="syncFinanceFormFromDom(); financeState.form.customSignatureDataUrl = ''; updateHandwrittenSignaturePreview();" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium">
+                    <option value="cursive" ${f.signatureStyle === 'cursive' ? 'selected' : ''}>流畅钢笔连签</option>
+                    <option value="brush" ${f.signatureStyle === 'brush' ? 'selected' : ''}>挥毫签字风格</option>
+                    <option value="italic" ${f.signatureStyle === 'italic' ? 'selected' : ''}>倾斜草书签名</option>
+                  </select>
+                </div>
+
+                <div id="fin_sigPreviewBox" class="h-28 rounded-xl border border-dashed border-amber-300 bg-white flex items-center justify-center px-4">
+                  <img src="${sigPreviewUrl}" alt="手写签字预览" class="max-h-24 max-w-full object-contain mx-auto select-none" />
+                </div>
+              </div>
+
+              <!-- 合同最后一页中介身份照片板块 -->
+              <div class="p-4 rounded-xl bg-indigo-50/40 border border-indigo-200/80 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <div class="text-xs font-bold text-slate-900">中介身份照片（粘贴在合同最后一页下方）</div>
+                    <p class="text-[11px] text-slate-500">导出 Word 合同（.docx）时自动在最后一页下方追加证件照与中介主体信息</p>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[11px] font-semibold hover:bg-indigo-700 cursor-pointer">
+                      <i data-lucide="image-plus" class="w-3 h-3"></i>
+                      <span>${f.agencyIdPhotoDataUrl ? '更换证件照' : '上传证件照'}</span>
+                      <input type="file" accept="image/*" class="hidden" onchange="syncFinanceFormFromDom(); handleUploadAgencyIdPhoto(event)" />
+                    </label>
+                    ${f.agencyIdPhotoDataUrl ? `<button type="button" onclick="syncFinanceFormFromDom(); clearAgencyIdPhoto();" class="px-2 py-1 rounded-lg text-[11px] text-rose-600 hover:bg-rose-50 cursor-pointer">移除</button>` : ''}
+                  </div>
+                </div>
+
+                <div class="h-28 rounded-xl border border-dashed border-indigo-300 bg-white flex items-center justify-center p-2 overflow-hidden">
+                  ${f.agencyIdPhotoDataUrl ? `
+                    <div class="flex items-center gap-3 w-full h-full px-2">
+                      <img src="${f.agencyIdPhotoDataUrl}" alt="中介身份照片" class="h-full max-w-[180px] object-contain rounded-lg border border-slate-200 bg-slate-50" />
+                      <div class="min-w-0 flex-1">
+                        <p class="text-xs font-semibold text-slate-800 truncate">${escapeHtml(f.agencyIdPhotoName || '中介身份照片.jpg')}</p>
+                        <p class="text-[11px] text-emerald-700 font-medium mt-0.5">已就绪：生成合同时将贴于最后一页下方</p>
+                      </div>
+                    </div>
+                  ` : `
+                    <label class="w-full h-full flex flex-col items-center justify-center text-center cursor-pointer text-slate-400 hover:text-indigo-600 transition">
+                      <i data-lucide="id-card" class="w-6 h-6 mb-1"></i>
+                      <span class="text-xs font-medium">点击上传中介身份证 / 护照 / 营业执照照片</span>
+                      <input type="file" accept="image/*" class="hidden" onchange="syncFinanceFormFromDom(); handleUploadAgencyIdPhoto(event)" />
+                    </label>
+                  `}
+                </div>
+              </div>
+            </div>
           </div>
         ` : ''}
 
@@ -3751,9 +3974,14 @@
                   <p class="text-[11px] text-slate-400">保留原始 Invoice 表格边框与字号，支持 Bank Name / Account Name / Account NO. / Swift code / IBAN</p>
                 </div>
               </div>
-              <button onclick="generateInvoiceDocx()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 shadow-xs transition cursor-pointer">
-                <i data-lucide="download" class="w-4 h-4"></i> 一键生成并下载 Invoice (.docx)
-              </button>
+              <div class="flex flex-wrap items-center gap-2">
+                <button onclick="generateInvoiceDocx()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 shadow-xs transition cursor-pointer">
+                  <i data-lucide="file-text" class="w-4 h-4"></i> 导出 Invoice (.docx)
+                </button>
+                <button onclick="generateInvoicePdf()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 shadow-xs transition cursor-pointer">
+                  <i data-lucide="file-down" class="w-4 h-4"></i> 导出 Invoice PDF (.pdf)
+                </button>
+              </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -3809,6 +4037,45 @@
                 </div>
               </div>
             </div>
+
+            <!-- Invoice 独立手写签字设置（与合同分开，按填写的签字名字生成） -->
+            <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <div class="text-xs font-bold text-slate-800">Invoice 独立手写签字（替换 {HANDWRITTEN_SIGNATURE}）</div>
+                  <p class="text-[11px] text-slate-500 mt-0.5">单独设置 Invoice 签字人姓名与笔迹，不直接同步合同那边</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" onclick="syncFinanceFormFromDom(); financeState.form.invSignatureSeed = (financeState.form.invSignatureSeed || 1) + 1; financeState.form.invCustomSignatureDataUrl = ''; updateInvoiceSignaturePreview();" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer">换一笔</button>
+                  <label class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 cursor-pointer">
+                    传签字图
+                    <input type="file" accept="image/*" class="hidden" onchange="syncFinanceFormFromDom(); handleUploadInvoiceCustomSignature(event)" />
+                  </label>
+                  ${f.invCustomSignatureDataUrl ? `<button type="button" onclick="syncFinanceFormFromDom(); financeState.form.invCustomSignatureDataUrl = ''; updateInvoiceSignaturePreview();" class="px-2 py-1.5 rounded-lg text-xs text-rose-600 hover:bg-rose-50 cursor-pointer">还原自动</button>` : ''}
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Invoice 签字名字（留空则默认用 Account Name）</label>
+                  <input id="inv_signerName" type="text" value="${escapeHtml(f.invSignerName)}" oninput="financeState.form.invSignerName = this.value; financeState.form.invCustomSignatureDataUrl = ''; updateInvoiceSignaturePreview();" placeholder="${escapeHtml(f.accountName || f.agencyName || '输入签字人姓名')}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">笔迹风格</label>
+                  <select id="inv_sigStyle" onchange="syncFinanceFormFromDom(); financeState.form.invCustomSignatureDataUrl = ''; updateInvoiceSignaturePreview();" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium">
+                    <option value="cursive" ${f.invSignatureStyle === 'cursive' ? 'selected' : ''}>流畅钢笔连签</option>
+                    <option value="brush" ${f.invSignatureStyle === 'brush' ? 'selected' : ''}>挥毫签字风格</option>
+                    <option value="italic" ${f.invSignatureStyle === 'italic' ? 'selected' : ''}>倾斜草书签名</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">签字预览</label>
+                  <div id="inv_sigPreviewBox" class="h-14 rounded-lg border border-dashed border-slate-300 bg-white flex items-center justify-center px-3">
+                    <img src="${invSigPreviewUrl}" alt="Invoice 手写签字预览" class="max-h-12 max-w-full object-contain" />
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         ` : ''}
 
@@ -3839,30 +4106,26 @@
               </div>
             </div>
 
-            <div class="flex flex-wrap items-center gap-4 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200/80">
+            <div class="flex flex-wrap items-center gap-4 text-xs">
               <div class="flex items-center gap-2">
-                <span class="font-semibold text-slate-700">每行排列视频数：</span>
-                <select id="col_cols" onchange="financeState.collageCols = Number(this.value)" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white font-semibold">
-                  <option value="4" ${financeState.collageCols === 4 ? 'selected' : ''}>4 列</option>
-                  <option value="5" ${financeState.collageCols === 5 ? 'selected' : ''}>5 列（推荐）</option>
-                  <option value="6" ${financeState.collageCols === 6 ? 'selected' : ''}>6 列</option>
-                  <option value="8" ${financeState.collageCols === 8 ? 'selected' : ''}>8 列</option>
-                  <option value="10" ${financeState.collageCols === 10 ? 'selected' : ''}>10 列</option>
+                <span class="text-slate-600 font-semibold">每行展示条数：</span>
+                <select id="col_cols" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-semibold">
+                  ${[3, 4, 5, 6, 8, 10].map(n => `<option value="${n}" ${financeState.collageCols === n ? 'selected' : ''}>${n} 列</option>`).join('')}
                 </select>
               </div>
-              <label class="inline-flex items-center gap-1.5 font-medium text-slate-700 cursor-pointer">
-                <input id="col_labels" type="checkbox" ${financeState.collageShowLabels ? 'checked' : ''} onchange="financeState.collageShowLabels = this.checked" class="rounded border-slate-300 text-indigo-600" />
-                <span>底部压印视频文件名与时长水印</span>
+              <label class="inline-flex items-center gap-1.5 text-slate-700 font-medium cursor-pointer">
+                <input id="col_labels" type="checkbox" ${financeState.collageShowLabels ? 'checked' : ''} class="rounded border-slate-300 text-indigo-600" />
+                <span>在每格底部显示文件名</span>
               </label>
             </div>
 
             ${financeState.collageDataUrl ? `
-              <div class="border border-slate-200 rounded-xl overflow-hidden bg-slate-950 p-3 text-center">
-                <img src="${financeState.collageDataUrl}" alt="视频交付验收总览拼图" class="max-w-full max-h-[680px] mx-auto rounded-lg shadow-lg" />
+              <div class="border border-slate-200 rounded-2xl p-4 bg-slate-950 overflow-auto max-h-[680px]">
+                <img src="${financeState.collageDataUrl}" alt="交付验收拼图" class="max-w-full h-auto mx-auto rounded-lg shadow-lg" />
               </div>
             ` : `
-              <div class="border-2 border-dashed border-slate-200 rounded-xl p-10 text-center text-xs text-slate-400">
-                点击右上角「一键合成验收长图」，即可把当前批次的所有视频封面与编号合成为一张完整的验收凭证图
+              <div class="border border-dashed border-slate-200 rounded-2xl p-12 text-center text-xs text-slate-400">
+                点击右上角「一键合成验收长图」，即可将当前批次全部视频合成一张完整验收截图
               </div>
             `}
           </div>
@@ -3871,26 +4134,39 @@
       safeRenderIcons();
     }
 
-    window.addEventListener('load', safeRenderIcons);
-
-    window.addEventListener('DOMContentLoaded', async () => {
-      updateSupabaseBadge();
-      const idbData = await restoreWorkspaceStateFromIdb();
-      if (idbData && Array.isArray(idbData.batches) && idbData.batches.length) {
-        state.data = preserveLedgerSchema(idbData);
-      }
-      await hydrateMediaFromIndexedDb();
-      setMode(state.data.mode || 'edit', true);
+    /**
+     * =========================================================================
+     * 11. 初始化启动
+     * =========================================================================
+     */
+    (async function initApp() {
       syncFilterUI();
+      setMode(state.data.mode || 'edit', true);
       render();
+      updateSupabaseBadge();
 
-      const loadedCloud = await bootFromSupabase();
-      if (loadedCloud) {
+      await hydrateMediaFromIndexedDb();
+      const idbSnapshot = await restoreWorkspaceStateFromIdb();
+      localSnapshotFound = Boolean(idbSnapshot);
+      if (idbSnapshot && Array.isArray(idbSnapshot.batches)) {
+        const currentTotalVideos = state.data.batches.reduce((s, b) => s + ((b.videos || []).length), 0);
+        const idbTotalVideos = idbSnapshot.batches.reduce((s, b) => s + ((b.videos || []).length), 0);
+        {
+          state.data = preserveLedgerSchema(idbSnapshot);
+          setMode(state.data.mode || 'edit', true);
+          render();
+        }
+      }
+
+      const pulledFromCloud = await bootFromSupabase(false);
+      if (pulledFromCloud) {
         setMode(state.data.mode || 'edit', true);
-        syncFilterUI();
+        render();
+        showToast(`已从 Cloudflare 同步云端 ${state.data.batches.length} 个批次`);
+      } else {
         render();
       }
-    });
+    })();
   </script>
 </body>
 </html>
