@@ -505,10 +505,20 @@
       <button class="bg-indigo-600 text-white rounded-lg px-3 py-2 text-xs">连接并检查云端</button>
       <button type="button" onclick="clearSupabaseConfig()" class="text-xs text-rose-600 ml-3">断开连接</button>
     </form>
+    <div class="rounded-xl bg-slate-50 border p-3 space-y-2 text-xs">
+      <div class="flex justify-between"><b>免费容量保护 · 9 GB 上限</b><button onclick="refreshQuota().catch(()=>{})" class="text-indigo-600">刷新用量</button></div>
+      <div class="h-2 bg-slate-200 rounded overflow-hidden"><div id="quotaBar" class="h-full bg-emerald-500" style="width:0%"></div></div><p id="quotaText">连接后查看实际储存容量</p>
+      <label class="flex items-center gap-2"><input id="autoPreview" type="checkbox" checked onchange="localStorage.setItem('kol_cf_auto_preview',this.checked?'1':'0')"> 新上传成片自动压缩预览（原片本机保留）</label><p>压缩预览不是高清原片；原片不删除，仍可从原电脑或网盘获取。此限制不涵盖其他储存桶、请求费等。</p>
+      <div class="grid grid-cols-2 gap-2"><label>产品<select id="migProduct" class="block w-full border rounded p-1"><option value="">全部</option></select></label><label>地区<select id="migRegion" class="block w-full border rounded p-1"><option value="">全部</option></select></label></div>
+      <label>批次<select id="migBatch" class="block w-full border rounded p-1"><option value="">全部</option></select></label>
+      <label>迁移方式<select id="migMode" class="block w-full border rounded p-1"><option value="cover">仅封面（优先恢复）</option><option value="preview">封面 + 压缩预览（保留声音，Chrome）</option><option value="original">封面 + 原始成片（占用较大）</option></select></label>
+      <label>每次处理视频数<select id="migLimit" class="border rounded p-1"><option>20</option><option>50</option><option>100</option><option value="100000">全部</option></select></label>
+      <div class="flex gap-2"><button onclick="migrationStop=true" class="border rounded p-2">安全暂停</button><button onclick="exportMigrationReport()" class="border rounded p-2">导出失败清单</button><button onclick="resetMigrationFailures()" class="border rounded p-2">重试失败项</button></div>
+    </div>
     <div class="grid grid-cols-2 gap-2 text-xs">
       <button onclick="syncNowToSupabase(false)" class="border rounded-lg p-2">手动上传台账</button>
       <button onclick="bootFromSupabase(true)" class="border rounded-lg p-2">手动拉取云端</button>
-      <button onclick="migrateLocalVideosToSupabase()" class="bg-emerald-600 text-white rounded-lg p-2">迁移本地及旧云媒体</button>
+      <button onclick="migrateLocalVideosToSupabase()" class="bg-emerald-600 text-white rounded-lg p-2">开始 / 继续分批迁移</button>
       <button onclick="recoverOldLedger()" class="border rounded-lg p-2">尝试读取旧 Supabase</button>
       <button onclick="exportDataJson()" class="border rounded-lg p-2">导出本地 JSON</button>
       <button onclick="restoreLocalSnapshot()" class="border rounded-lg p-2">恢复本机完整缓存</button>
@@ -635,7 +645,7 @@
       const dot=document.getElementById('supabaseSyncDot'); if(dot) dot.className='w-1.5 h-1.5 rounded-full '+(status==='ok'?'bg-emerald-500':status==='err'?'bg-rose-500':status==='busy'?'bg-amber-500':'bg-slate-300');
     }
     function cfStatus(msg,status=''){lastSupabaseError=status==='err'?msg:''; updateSupabaseBadge(msg,status); const el=document.getElementById('sbTestResult'); if(el) el.textContent=msg;}
-    function openSupabaseModal(){document.getElementById('sbUrl').value=cfConfig?.url||'';document.getElementById('sbAnonKey').value=cfConfig?.token||'';document.getElementById('supabaseModal').classList.remove('hidden');}
+    function openSupabaseModal(){document.getElementById('sbUrl').value=cfConfig?.url||'';document.getElementById('sbAnonKey').value=cfConfig?.token||'';document.getElementById('supabaseModal').classList.remove('hidden'); fillMigrationFilters();document.getElementById('autoPreview').checked=localStorage.getItem('kol_cf_auto_preview')!=='0'; if(cfConfig)refreshQuota().catch(()=>{});}
     function closeSupabaseModal(){document.getElementById('supabaseModal').classList.add('hidden');}
     function clearSupabaseConfig(){cfConfig=null;cfChecked=false;cfRevision=null;sessionStorage.removeItem(CF_CFG);cfStatus('已断开；本地数据保留');}
     async function cfFetch(path,opts={}){
@@ -647,7 +657,7 @@
     async function handleSaveSupabaseConfig(e){e.preventDefault();try{
       const u=new URL(document.getElementById('sbUrl').value||location.origin);if(u.protocol!=='https:')throw Error('必须使用 HTTPS Worker 地址');
       cfConfig={url:u.origin,token:document.getElementById('sbAnonKey').value.trim()};cfChecked=false;cfRevision=null;
-      sessionStorage.setItem(CF_CFG,JSON.stringify(cfConfig));await bootFromSupabase(false,true);
+      sessionStorage.setItem(CF_CFG,JSON.stringify(cfConfig));await bootFromSupabase(false,true);await refreshQuota();
     }catch(e){cfStatus(e.message,'err');}}
     function scheduleSupabaseAutoSync(){try{localStorage.setItem(CF_DIRTY,'1');}catch(_){} updateSupabaseBadge('本机已修改 · 待手动同步');}
     function localDirty(){return localStorage.getItem(CF_DIRTY)==='1';}
@@ -663,11 +673,15 @@
       if(!cfChecked){cfStatus('请先连接并检查云端，再手动上传','err');return false;}
       if(!isSilent && !confirm('将当前本机台账写入 Cloudflare？请确认不是示例数据，并已导出备份。'))return false;
       cfBusy=true;try{cfStatus('正在写入云端…','busy');const snapshot=JSON.stringify(state.data);
+      const remote=await (await cfFetch('/api/ledger')).json();if(remote.revision!==cfRevision)throw Error('云端版本已变化，请导出备份后核对');
+      if(remote.payload){const localIds=new Set(state.data.batches.map(b=>b.id));const missing=remote.payload.batches.filter(b=>!localIds.has(b.id));if(missing.length&&!confirm(`云端有 ${missing.length} 个当前本机没有的批次！取消可保留云端；只有确认是主动删除时才继续。`))throw Error('已取消覆盖，云端批次保留');}
+
       const result=await (await cfFetch('/api/ledger',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:cfRevision,payload:JSON.parse(snapshot)})})).json();
       cfRevision=result.revision;if(JSON.stringify(state.data)===snapshot)localStorage.removeItem(CF_DIRTY);cfStatus('台账已同步','ok');return true;
       }catch(e){cfStatus('同步失败，本机数据保留：'+e.message,'err');return false;}finally{cfBusy=false;}}
     async function uploadBlobToSupabaseStorage(blob,path,type='video/mp4'){if(!cfConfig||!blob)return '';try{
-      const result=await (await cfFetch('/api/media/'+path.split('/').map(encodeURIComponent).join('/'),{method:'PUT',headers:{'Content-Type':type},body:blob})).json();return result.url;
+      if(path.startsWith('videos/')&&/_main\.[^/]+$/i.test(path)&&localStorage.getItem('kol_cf_auto_preview')!=='0'){blob=await compressPreview(blob);type=blob.type||type;}
+      const result=await (await cfFetch('/api/media/'+path.split('/').map(encodeURIComponent).join('/'),{method:'PUT',headers:{'Content-Type':type,'X-File-Size':String(blob.size)},body:blob})).json();return result.url;
     }catch(e){cfStatus('媒体上传失败，保留本地缓存：'+e.message,'err');return '';}}
     function dataUrlToBlob(dataUrl){try{const [head,body]=dataUrl.split(',');return new Blob([Uint8Array.from(atob(body),c=>c.charCodeAt(0))],{type:head.match(/:(.*?);/)[1]});}catch(_){return null;}}
     async function restoreLocalSnapshot(){const d=await restoreWorkspaceStateFromIdb();if(!d)return cfStatus('未发现本机完整缓存','err');if(!confirm('恢复 IndexedDB 中的完整台账？'))return;state.data=preserveLedgerSchema(d);render();cfStatus('已恢复本机缓存','ok');}
@@ -677,21 +691,57 @@
       if(!confirm('旧云端台账读取成功，是否替换本机数据？建议先导出本地备份。'))return;
       state.data=preserveLedgerSchema(data.payload);saveWorkspaceData();render();cfStatus('旧台账已恢复至本机，尚未上传新云端','ok');
     }catch(e){cfStatus('旧云端读取失败：'+e.message,'err');}}
-    async function migrateLocalVideosToSupabase(){if(!cfConfig||!cfChecked)return cfStatus('请先连接并检查新云端','err');if(cfBusy)return;if(!confirm('迁移当前台账中的本地媒体及仍可读取的旧链接？不会删除旧云端。'))return;
-      cfBusy=true;let good=0,bad=0,missing=[];try{await hydrateMediaFromIndexedDb();
-      for(const b of state.data.batches){for(const v of b.videos||[]){for(const [field,slot] of [['thumbUrl','cover'],['mainUrl','main'],['rawUrl','raw']]){
-        const old=v[field]||'';if(old.startsWith(cfConfig.url+'/media/'))continue;
-        let blob=slot==='cover'?(old.startsWith('data:')?dataUrlToBlob(old):null):sessionMediaBlobs[v.id+'::'+slot];
-        if(!blob && /^https?:/.test(old)){try{const r=await fetch(old);if(r.ok)blob=await r.blob();}catch(_){}}
-        if(!blob){if(old||slot==='main'||(slot==='raw'&&v.rawFileName)){bad++;missing.push(b.title+' / '+v.name+' / '+slot);}continue;}
-        const ext=slot==='cover'?'jpg':((v.name||'').split('.').pop()||'mp4');const url=await uploadBlobToSupabaseStorage(blob,`migration/${encodeURIComponent(b.id)}/${encodeURIComponent(v.id)}_${slot}.${ext}`,blob.type||'application/octet-stream');if(url){v[field]=url;good++;}else{bad++;missing.push(b.title+' / '+v.name+' / '+slot);}
-        cfStatus('迁移中：成功 '+good+'，失败或缺失 '+bad,'busy');
-      }} }
-      saveWorkspaceData();await workspacePersistQueue;render();
-      // template files are migrated through the existing finance upload function, or local cached template.
-      for(const slot of ['contract','invoice']){try{const buf=await loadDocxTemplateArrayBuffer(slot);if(buf){const name=financeState[slot+'TplName']||slot+'.docx';await saveDocxTemplateBlob(slot,buf,name);}}catch(_){}}
-    }finally{cfBusy=false;}
-    const ok=await syncNowToSupabase(false);cfStatus(`媒体迁移成功 ${good}，失败/缺失 ${bad}；台账${ok?'已同步':'未同步'}。`+(missing.length?'\n'+missing.join('\n'):''),bad||!ok?'err':'ok');}
+    let migrationStop=false, migrationReport=[];
+    const MIG_FAILURES='kol_cf_migration_failures_v2';let failedSlots={};try{failedSlots=JSON.parse(localStorage.getItem(MIG_FAILURES)||'{}');}catch(_){}
+    function resetMigrationFailures(){if(cfBusy)return;failedSlots={};localStorage.removeItem(MIG_FAILURES);cfStatus('已清除失败跳过记录，下轮重试；已成功媒体不会重复上传');}
+    function recordMigFailure(key,entry){failedSlots[key]=entry;try{localStorage.setItem(MIG_FAILURES,JSON.stringify(failedSlots));}catch(_){}}
+    function fillMigrationFilters(){for(const [id,values] of [['migProduct',state.data.batches.map(b=>b.product)],['migRegion',state.data.batches.map(b=>b.region)],['migBatch',state.data.batches.map(b=>[b.id,b.title])]]){const el=document.getElementById(id);if(!el)continue;const prev=el.value;el.replaceChildren(new Option('全部',''));for(const v of new Map(values.filter(Boolean).map(x=>Array.isArray(x)?x:[x,x])))el.add(new Option(v[1],v[0]));el.value=prev;if(el.selectedIndex<0)el.selectedIndex=0;}}
+    async function refreshQuota(){try{const q=await (await cfFetch('/api/usage')).json();document.getElementById('quotaText').textContent=`${(q.bytes/1e9).toFixed(3)} / 9 GB · ${q.count} 个对象 · 剩余 ${Math.max(0,(q.cap-q.bytes)/1e9).toFixed(3)} GB`;const bar=document.getElementById('quotaBar');bar.style.width=Math.min(100,q.bytes/q.cap*100)+'%';bar.className='h-full '+(q.bytes>=8e9?'bg-amber-500':'bg-emerald-500');return q;}catch(e){document.getElementById('quotaText').textContent='用量读取失败：'+e.message;throw e;}}
+    async function readLocalBlob(id,slot){const db=await openMediaDb();try{return await new Promise((resolve,reject)=>{const r=db.transaction(IDB_STORE,'readonly').objectStore(IDB_STORE).get(id+'::'+slot);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}finally{db.close();}}
+    function exportMigrationReport(){const url=URL.createObjectURL(new Blob([JSON.stringify({current:migrationReport,previous:Object.values(failedSlots)},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='迁移失败清单.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+    async function compressPreview(blob){
+      if(blob.size<=800000)return blob;
+      if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)throw Error('浏览器不支持压缩预览');
+      const video=document.createElement('video');const url=URL.createObjectURL(blob);let ctx,stream,rec,timer,frame;
+      video.playsInline=true;video.preload='auto';video.src=url;
+      try{
+        await new Promise((res,rej)=>{const t=setTimeout(()=>rej(Error('视频读取超时')),15000);video.onloadeddata=()=>{clearTimeout(t);res();};video.onerror=()=>{clearTimeout(t);rej(Error('视频格式无法解码'));};});
+        if(!Number.isFinite(video.duration)||video.duration<=0||video.duration>600)throw Error('视频时长不适合浏览器压缩');
+        const canvas=document.createElement('canvas');const ratio=Math.min(1,480/Math.max(video.videoWidth,video.videoHeight));canvas.width=Math.max(2,Math.floor(video.videoWidth*ratio/2)*2);canvas.height=Math.max(2,Math.floor(video.videoHeight*ratio/2)*2);const c=canvas.getContext('2d');c.drawImage(video,0,0,canvas.width,canvas.height);
+        stream=canvas.captureStream(20);ctx=new AudioContext();const src=ctx.createMediaElementSource(video);const dest=ctx.createMediaStreamDestination();src.connect(dest);for(const track of dest.stream.getAudioTracks())stream.addTrack(track);await ctx.resume();if(ctx.state!=='running')throw Error('音频权限未激活，请重新点击迁移');
+        const mime=['video/webm;codecs=vp8,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));if(!mime)throw Error('浏览器不支持 WebM 编码');
+        rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:350000,audioBitsPerSecond:48000});const chunks=[];
+        const result=new Promise((resolve,reject)=>{rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};rec.onstop=()=>resolve(new Blob(chunks,{type:'video/webm'}));rec.onerror=()=>reject(Error('压缩失败'));video.onended=()=>{if(rec.state!=='inactive')rec.stop();};timer=setTimeout(()=>{if(rec.state!=='inactive')rec.stop();reject(Error('压缩超时'));},(video.duration+20)*1000);});
+        const draw=()=>{if(video.ended||video.paused)return;c.drawImage(video,0,0,canvas.width,canvas.height);frame=requestAnimationFrame(draw);};rec.start(1000);await video.play();draw();const out=await result;if(!video.ended||!out.size)throw Error('预览未完整生成');return out.size<blob.size?out:blob;
+      }finally{clearTimeout(timer);cancelAnimationFrame(frame);if(rec&&rec.state!=='inactive')rec.stop();video.pause();video.removeAttribute('src');video.load();stream?.getTracks().forEach(t=>t.stop());if(ctx)await ctx.close().catch(()=>{});URL.revokeObjectURL(url);}
+    }
+    async function migrateLocalVideosToSupabase(){
+      if(!cfConfig||!cfChecked)return cfStatus('请先连接并检查新云端','err');if(cfBusy)return;
+      if(!confirm('确认已导入完整71批台账（或当前最新备份）？本次仅处理选定媒体，不会自动覆盖云端台账，也不会删除本地文件。'))return;
+      const mode=document.getElementById('migMode').value,limit=Number(document.getElementById('migLimit').value);const product=document.getElementById('migProduct').value,region=document.getElementById('migRegion').value,batch=document.getElementById('migBatch').value;
+      cfBusy=true;migrationStop=false;let good=0,bad=0,processed=0; migrationReport=[];
+      try{await refreshQuota();
+        outer:for(const b of state.data.batches){if(product&&b.product!==product||region&&b.region!==region||batch&&b.id!==batch)continue;
+          for(const v of b.videos||[]){if(migrationStop||processed>=limit)break outer;
+            const isCloud=x=>typeof x==='string'&&x.startsWith(cfConfig.url+'/media/');
+            const slots=[['thumbUrl','cover']];if(mode!=='cover')slots.push(['mainUrl','main']);
+            const slotKey=slot=>mode+'|'+b.id+'|'+v.id+'|'+slot;
+            if(slots.every(([f,slot])=>isCloud(v[f])||failedSlots[slotKey(slot)]))continue;
+            processed++;
+            for(const [field,slot] of slots){if(migrationStop)break outer;if(isCloud(v[field])||failedSlots[slotKey(slot)])continue;
+              const ext=slot==='cover'?'jpg':((v.name||'').split('.').pop()||'mp4');const path=`migration/${encodeURIComponent(b.id)}/${encodeURIComponent(v.id)}_${slot}.${ext}`;const encoded=path.split('/').map(encodeURIComponent).join('/');
+              try{const existing=await (await cfFetch('/api/migration/'+encoded)).json();if(existing.url){v[field]=existing.url;if(slot==='main'&&existing.type?.startsWith('video/webm')&&!String(v.name).toLowerCase().endsWith('.webm'))v.cloudPreview=true;good++;continue;}
+                let blob;if(slot==='cover'){if((v[field]||'').startsWith('data:'))blob=dataUrlToBlob(v[field]);if(!blob){const main=await readLocalBlob(v.id,'main');if(main instanceof Blob)blob=(await inspectVideoBlob(main)).thumbBlob;}}else{blob=await readLocalBlob(v.id,'main');if(blob instanceof Blob&&mode==='preview'){const out=await compressPreview(blob);if(out!==blob)v.cloudPreview=true;blob=out;}}
+                if(!(blob instanceof Blob)||!blob.size)throw Error('本地文件不存在或封面无法生成');
+                const result=await (await cfFetch('/api/media/'+encoded,{method:'PUT',headers:{'Content-Type':blob.type||'application/octet-stream','X-File-Size':String(blob.size)},body:blob})).json();v[field]=result.url;good++;
+              }catch(e){bad++;const entry={batch:b.title,video:v.name,slot,error:e.message};migrationReport.push(entry);if(!e.message.includes('507'))recordMigFailure(slotKey(slot),entry);if(e.message.includes('507')){migrationStop=true;break;}}
+              finally{saveWorkspaceData();await workspacePersistQueue;cfStatus(`迁移中：处理 ${processed} 条视频，成功/复用 ${good}，失败 ${bad}`,'busy');}
+            }
+            if(processed%10===0)await refreshQuota();
+          }
+        }
+      }catch(e){migrationReport.push({error:e.message});bad++;}finally{cfBusy=false;saveWorkspaceData();await workspacePersistQueue;render();await refreshQuota().catch(()=>{});cfStatus(`本轮结束：处理 ${processed} 条视频，成功/复用 ${good}，失败 ${bad}。进度已保存在本机。核对批次数后手动上传台账；可继续下一批。`,bad?'err':'ok');}
+    }
 
     /**
      * =========================================================================
@@ -1415,7 +1465,7 @@
                 ` : ''}
 
                 <button onclick="downloadBatchZip('${batch.id}', 'main')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition cursor-pointer">
-                  <i data-lucide="download" class="w-3.5 h-3.5"></i> 下载成片 ZIP
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i> 下载成片/预览 ZIP
                 </button>
 
                 ${hasRawVideos ? `
@@ -2023,7 +2073,7 @@
               </button>
             ` : ''}
             <button onclick="downloadBatchZip('${batch.id}', 'main')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition cursor-pointer">
-              <i data-lucide="download" class="w-3.5 h-3.5"></i> 下载成片 ZIP
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> 下载成片/预览 ZIP
             </button>
             ${hasRawVideos ? `
               <button onclick="downloadBatchZip('${batch.id}', 'raw')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold hover:bg-emerald-100 transition cursor-pointer">
@@ -2221,6 +2271,7 @@
       const manifestLines = [
         `批次名称：${batch.title || batch.batchName || ''}`,
         `归属产品：${batch.product || batch.appName || ''} | 地区：${batch.region || ''} | 形式：${batch.format || batch.videoFormat || ''}`,
+        '注意：云端成片可能是压缩预览，高清原片请使用本机或网盘。',
         `打包类型：${isRawPack ? '干净原视频包 (RAW)' : '上传成片包 (MAIN)'}`,
         batch.driveUrl ? `网盘整包直链：${batch.driveUrl}` : '',
         '', '【原语言文案】', batch.captionOriginal ?? batch.caption ?? batch.batchCaption ?? '（无）',
@@ -2237,7 +2288,7 @@
         const fileName = v.name || v.fileName || `${prefix}.mp4`;
         manifestLines.push(`${prefix}. ${fileName} (${v.duration || v.durationSec || ''})`);
         const key = `${v.id}::${isRawPack ? 'raw' : 'main'}`;
-        let blob = sessionMediaBlobs[key] || null;
+        let blob = sessionMediaBlobs[key] || await readLocalBlob(v.id,isRawPack?'raw':'main').catch(()=>null);
         const url = isRawPack ? (v.rawUrl || '') : (v.mainUrl || '');
 
         if (!blob && url) {
@@ -2251,7 +2302,8 @@
           }
         }
         if (blob && blob.size > 0) {
-          rootFolder.file(`${prefix}_${fileName}`, blob);
+          const packedName=blob.type.startsWith('video/webm')?fileName.replace(/\.[^.]+$/,'')+'.webm':fileName;
+          rootFolder.file(`${prefix}_${packedName}`, blob);
           packedVideoCount++;
         } else {
           failures.push(`${fileName}：尚未上传视频实体文件`);
@@ -4145,10 +4197,10 @@
       render();
       updateSupabaseBadge();
 
-      await hydrateMediaFromIndexedDb();
+      if(!location.hostname.endsWith('.github.io')) await hydrateMediaFromIndexedDb();
       const idbSnapshot = await restoreWorkspaceStateFromIdb();
       localSnapshotFound = Boolean(idbSnapshot);
-      if (idbSnapshot && Array.isArray(idbSnapshot.batches)) {
+      if (idbSnapshot && Array.isArray(idbSnapshot.batches) && (!localStorage.getItem(STORAGE_KEY) || idbSnapshot.batches.length >= state.data.batches.length)) {
         const currentTotalVideos = state.data.batches.reduce((s, b) => s + ((b.videos || []).length), 0);
         const idbTotalVideos = idbSnapshot.batches.reduce((s, b) => s + ((b.videos || []).length), 0);
         {
