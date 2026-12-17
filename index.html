@@ -496,7 +496,7 @@
   </div>
 
   <div id="supabaseModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 flex items-center justify-center p-4 overflow-y-auto">
-  <div class="bg-white rounded-2xl max-w-lg w-full shadow-xl p-6 space-y-4 max-h-[90vh] overflow-auto">
+  <div class="bg-white rounded-2xl max-w-2xl w-full shadow-xl p-6 space-y-4 max-h-[90vh] overflow-auto">
     <div class="flex justify-between"><h3 class="font-bold">Cloudflare 云储存与恢复</h3><button onclick="closeSupabaseModal()">关闭</button></div>
     <p class="text-xs text-slate-600">新站默认连接同域 Worker；旧站迁移时填写 Worker 地址及访问令牌。令牌仅保留在当前标签页会话。连接只读取，不自动覆盖云端。</p>
     <form onsubmit="handleSaveSupabaseConfig(event)" class="space-y-3">
@@ -515,6 +515,13 @@
       <label>每次处理视频数<select id="migLimit" class="border rounded p-1"><option>20</option><option>50</option><option>100</option><option value="100000">全部</option></select></label>
       <div class="flex gap-2"><button onclick="migrationStop=true" class="border rounded p-2">安全暂停</button><button onclick="exportMigrationReport()" class="border rounded p-2">导出失败清单</button><button onclick="resetMigrationFailures()" class="border rounded p-2">重试失败项</button></div>
     </div>
+    <section id="migrationAudit" class="rounded-xl border border-indigo-200 bg-white p-4 space-y-3 text-xs">
+      <div class="flex flex-wrap items-center justify-between gap-2"><div><h3 class="font-bold text-sm text-slate-900">历史素材迁移总览</h3><p class="text-slate-500 mt-1">核对完整台账、IndexedDB 文件键和 R2 实际对象；不会上传或删除文件。</p></div><button id="auditScanBtn" onclick="scanMigrationAudit()" class="bg-indigo-600 text-white rounded-lg px-3 py-2 font-semibold">一键扫描 / 刷新进度</button></div>
+      <p id="auditStatus" class="text-slate-600">尚未扫描。请在原 GitHub 网站、原 Chrome 中操作，并先确认完整台账。</p>
+      <div id="auditBody" class="space-y-3"></div>
+      <div class="flex flex-wrap gap-2"><button onclick="resumeAuditMigration()" class="bg-emerald-600 text-white rounded-lg p-2 font-semibold">仅迁移剩余预览 / 封面</button><button onclick="relinkAuditMedia()" class="border rounded-lg p-2">关联已上传文件</button><button onclick="exportAuditReport()" class="border rounded-lg p-2">导出完整核对报告</button></div>
+      <p class="text-amber-700">高清原片、合同模板、无台账关联的历史缓存单独统计，不自动上传或删除。只有当前台账中的封面与成片预览全部在 R2 存在且链接匹配，才显示预览恢复完成。</p>
+    </section>
     <div class="grid grid-cols-2 gap-2 text-xs">
       <button onclick="syncNowToSupabase(false)" class="border rounded-lg p-2">手动上传台账</button>
       <button onclick="bootFromSupabase(true)" class="border rounded-lg p-2">手动拉取云端</button>
@@ -672,6 +679,7 @@
     async function syncNowToSupabase(isSilent=false){if(!cfConfig){openSupabaseModal();return false;}if(cfBusy)return false;
       if(!cfChecked){cfStatus('请先连接并检查云端，再手动上传','err');return false;}
       if(!isSilent && !confirm('将当前本机台账写入 Cloudflare？请确认不是示例数据，并已导出备份。'))return false;
+      if(state.data.batches.filter(b=>b.category==='kol').length<52||state.data.batches.filter(b=>b.category==='reedit').length<19){if(!confirm('当前批次数少于迁移前完整备份（52 KOL + 19 二剪）。如非主动删除，请取消并先恢复完整台账。确定仍要写入吗？'))return false;}
       cfBusy=true;try{cfStatus('正在写入云端…','busy');const snapshot=JSON.stringify(state.data);
       const remote=await (await cfFetch('/api/ledger')).json();if(remote.revision!==cfRevision)throw Error('云端版本已变化，请导出备份后核对');
       if(remote.payload){const localIds=new Set(state.data.batches.map(b=>b.id));const missing=remote.payload.batches.filter(b=>!localIds.has(b.id));if(missing.length&&!confirm(`云端有 ${missing.length} 个当前本机没有的批次！取消可保留云端；只有确认是主动删除时才继续。`))throw Error('已取消覆盖，云端批次保留');}
@@ -699,6 +707,45 @@
     async function refreshQuota(){try{const q=await (await cfFetch('/api/usage')).json();document.getElementById('quotaText').textContent=`${(q.bytes/1e9).toFixed(3)} / 9 GB · ${q.count} 个对象 · 剩余 ${Math.max(0,(q.cap-q.bytes)/1e9).toFixed(3)} GB`;const bar=document.getElementById('quotaBar');bar.style.width=Math.min(100,q.bytes/q.cap*100)+'%';bar.className='h-full '+(q.bytes>=8e9?'bg-amber-500':'bg-emerald-500');return q;}catch(e){document.getElementById('quotaText').textContent='用量读取失败：'+e.message;throw e;}}
     async function readLocalBlob(id,slot){const db=await openMediaDb();try{return await new Promise((resolve,reject)=>{const r=db.transaction(IDB_STORE,'readonly').objectStore(IDB_STORE).get(id+'::'+slot);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}finally{db.close();}}
     function exportMigrationReport(){const url=URL.createObjectURL(new Blob([JSON.stringify({current:migrationReport,previous:Object.values(failedSlots)},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='迁移失败清单.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+    let auditSnapshot=null, auditScanning=false, migrationInventory=null;
+    function auditKeyFor(b,v,slot){const ext=slot==='cover'?'jpg':((v.name||'').split('.').pop()||'mp4');return `migration/${encodeURIComponent(b.id)}/${encodeURIComponent(v.id)}_${slot}.${ext}`;}
+    function auditUrlKey(url){try{const u=new URL(url);if(u.origin!==cfConfig.url||!u.pathname.startsWith('/media/'))return '';return decodeURIComponent(u.pathname.slice(7));}catch(_){return '';}}
+    function auditMatch(index,b,v,slot,field){
+      const linked=auditUrlKey(v[field]);if(linked&&index.has(linked))return {key:linked,linked:true};
+      const expected=auditKeyFor(b,v,slot);if(index.has(expected))return {key:expected,linked:false};
+      const prefix=expected.slice(0,expected.lastIndexOf('/')+1),name=expected.slice(prefix.length);
+      const directPrefix=(slot==='cover'?'covers/':'videos/')+b.id+'/';
+      const directName=slot==='cover'?v.id+'.jpg':v.id+'_'+slot+'.';
+      const matches=[];for(const key of index.keys()){if(key.startsWith(prefix)&&key.slice(prefix.length).endsWith('_'+name))matches.push(key);else if(key.startsWith(directPrefix)){const tail=key.slice(directPrefix.length);if(slot==='cover'?(tail===directName||tail.endsWith('_'+directName)):(tail.startsWith(directName)||tail.includes('_'+directName)))matches.push(key);}}
+      return matches.length===1?{key:matches[0],linked:false}:null;
+    }
+    async function auditLocalKeys(){const db=await openMediaDb();try{return await new Promise((res,rej)=>{const req=db.transaction(IDB_STORE,'readonly').objectStore(IDB_STORE).getAllKeys();req.onsuccess=()=>res(req.result.map(String));req.onerror=()=>rej(req.error);});}finally{db.close();}}
+    function auditDuration(value){if(typeof value==='number')return value>0?value:0;const s=String(value||'');if(!/^\d+(?::\d+){0,2}(?:\.\d+)?$/.test(s))return 0;return s.split(':').reduce((a,b)=>a*60+Number(b),0);}
+    const auditFields={cover:'thumbUrl',main:'mainUrl',raw:'rawUrl'};
+    function buildMigrationAudit(batches,keys,inventory){
+      const index=new Map(inventory.objects.filter(o=>o.size>0).map(o=>[o.key,o]));const local=new Set(keys),used=new Set(),rows=[];let approx=0,unknownDuration=0;
+      for(const b of batches)for(const v of b.videos||[]){const item={batchId:b.id,batch:b.title,category:b.category,product:b.product||'未分类',region:b.region,videoId:v.id,video:v.name,slots:{}};for(const slot of ['cover','main','raw']){const field=auditFields[slot],key=v.id+'::'+(slot==='cover'?'main':slot);used.add(key);const hasLocal=local.has(key)||(slot==='cover'&&typeof v[field]==='string'&&v[field].startsWith('data:'));const hit=auditMatch(index,b,v,slot,field);const fail=failedSlots['preview|'+b.id+'|'+v.id+'|'+slot]||failedSlots['cover|'+b.id+'|'+v.id+'|'+slot]||failedSlots['original|'+b.id+'|'+v.id+'|'+slot];const relevant=slot!=='raw'||hasLocal||!!v.rawUrl||!!v.rawFileName||!!hit;const status=hit?(hit.linked?'linked':'unlinked'):!relevant?'not_required':fail?'failed':hasLocal?'pending':'missing';item.slots[slot]={status,local:hasLocal,cloudKey:hit?.key||null,error:hit?'':fail?.error||'',bytes:hit?index.get(hit.key).size:0};if(slot==='main'&&!hit&&hasLocal){const seconds=auditDuration(v.duration);if(seconds>0)approx+=seconds*398000/8;else unknownDuration++;}if(slot==='cover'&&!hit&&hasLocal)approx+=100000;}
+        rows.push(item);
+      }
+      const orphanKeys=keys.filter(k=>!used.has(k)&&/::(?:main|raw)$/.test(k)),otherKeys=keys.filter(k=>!used.has(k)&&!/::(?:main|raw)$/.test(k));const count=(slot,status)=>rows.filter(r=>r.slots[slot].status===status).length;const ready=r=>['linked','unlinked'].includes(r.slots.cover.status)&&['linked','unlinked'].includes(r.slots.main.status);const linked=r=>r.slots.cover.status==='linked'&&r.slots.main.status==='linked';
+      const totals={videos:rows.length,ready:rows.filter(ready).length,linked:rows.filter(linked).length,unlinked:rows.filter(r=>['cover','main'].some(k=>r.slots[k].status==='unlinked')).length,pending:rows.filter(r=>['cover','main'].some(k=>r.slots[k].status==='pending')).length,failed:rows.filter(r=>['cover','main'].some(k=>r.slots[k].status==='failed')).length,missing:rows.filter(r=>['cover','main'].some(k=>r.slots[k].status==='missing')).length,cover:count('cover','linked')+count('cover','unlinked'),main:count('main','linked')+count('main','unlinked'),rawLocal:rows.filter(r=>r.slots.raw.local).length,rawCloud:count('raw','linked')+count('raw','unlinked'),localMain:rows.filter(r=>r.slots.main.local).length};
+      const products={};for(const r of rows){const x=products[r.product]||(products[r.product]={total:0,ready:0});x.total++;if(ready(r))x.ready++;}
+      return {scannedAt:new Date().toISOString(),origin:location.origin,counts:{kol:batches.filter(b=>b.category==='kol').length,reedit:batches.filter(b=>b.category==='reedit').length,all:batches.length},totals,products,localKeyCount:keys.length,orphanKeys,otherKeys,estimatedRemainingBytes:Math.round(approx),unknownDuration,cloudBytes:inventory.bytes,cap:inventory.cap,rows};
+    }
+    function auditText(parent,tag,text,cls=''){const node=document.createElement(tag);node.className=cls;node.textContent=text;parent.appendChild(node);return node;}
+    function renderMigrationAudit(a){const root=document.getElementById('auditBody');root.replaceChildren();const t=a.totals,pc=t.videos?100*t.ready/t.videos:0;const title=auditText(root,'div',`${pc.toFixed(1)}% · ${t.ready}/${t.videos} 条封面及预览已在 R2`,'font-bold text-xl text-indigo-700');const bar=auditText(root,'div','','h-2 bg-slate-200 rounded overflow-hidden');const fill=auditText(bar,'div','','h-full bg-emerald-500');fill.style.width=pc+'%';const grid=auditText(root,'div','','grid grid-cols-2 sm:grid-cols-3 gap-2');for(const [label,value] of [['已完整关联',t.linked],['尚未完整恢复',t.videos-t.ready],['云端待关联',t.unlinked],['待迁移',t.pending],['失败待重试',t.failed],['本地缺失',t.missing],['本地缓存视频',t.localMain]]){const c=auditText(grid,'div','','p-2 bg-slate-50 rounded-lg border');auditText(c,'div',label,'text-slate-500');auditText(c,'div',String(value),'text-lg font-bold');}
+      auditText(root,'p',`台账 ${a.counts.kol} 个 KOL / ${a.counts.reedit} 个二剪 / 共 ${a.counts.all} 批。封面 ${t.cover}/${t.videos} · 成片 ${t.main}/${t.videos}。状态可重叠，按视频计数。`,'text-slate-600');
+      if(a.counts.kol<52||a.counts.reedit<19)auditText(root,'p','注意：批次数少于迁移前备份（52 个 KOL + 19 个二剪），本看板仅统计当前台账。请先核对或导入完整 JSON，不要覆盖云端。','text-rose-700 font-semibold');
+      auditText(root,'p',`本机文件键 ${a.localKeyCount} 个；无当前台账关联的视频键 ${a.orphanKeys.length} 个；其他缓存键（含模板等）${a.otherKeys.length} 个。单独原片：本机 ${t.rawLocal} 条 / 云端 ${t.rawCloud} 条。预览恢复不等于高清原片全部上传。`,'text-slate-600');
+      auditText(root,'p',`按目标码率粗估剩余可压缩媒体约 ${(a.estimatedRemainingBytes/1e9).toFixed(2)} GB（${a.unknownDuration} 条时长未知，不计入估算；未含缺失文件和额外原片）。云端已用 ${(a.cloudBytes/1e9).toFixed(3)} GB，剩余安全容量 ${Math.max(0,(a.cap-a.cloudBytes)/1e9).toFixed(3)} GB。`,'text-slate-600');
+      for(const [name,x] of Object.entries(a.products)){const r=auditText(root,'div','','space-y-1');auditText(r,'div',`${name} · ${x.ready}/${x.total}`,'font-semibold');const b=auditText(r,'div','','h-1.5 bg-slate-200 rounded overflow-hidden');const f=auditText(b,'div','','h-full bg-indigo-500');f.style.width=(x.total?100*x.ready/x.total:0)+'%';}
+      const details=document.createElement('details');root.appendChild(details);auditText(details,'summary','查看待处理 / 缺失 / 待关联明细（完整报告可下载）','cursor-pointer font-semibold text-indigo-700');const list=auditText(details,'div','','max-h-48 overflow-auto space-y-1 mt-2');const labels={pending:'待迁移',failed:'失败',missing:'本地缺失',unlinked:'待关联'};for(const r of a.rows){const issues=['cover','main'].filter(k=>labels[r.slots[k].status]);if(issues.length)auditText(list,'p',`${r.product} / ${r.batch} / ${r.video}：${issues.map(k=>(k==='cover'?'封面':'视频')+' '+labels[r.slots[k].status]+(r.slots[k].error?'（'+r.slots[k].error+'）':'')).join('；')}`,'border-b py-1 break-all');}
+      const status=(a.counts.kol<52||a.counts.reedit<19)?'当前台账少于迁移前备份，不能判定历史素材全部完成。':t.videos&&t.linked===t.videos?'当前台账预览恢复完成；仍需手动同步台账并在新站抽查播放。':t.ready===t.videos&&t.videos?'所有预览对象已存在，仍需关联链接。':t.pending?'仍有本地可恢复文件。':t.failed||t.missing?'当前仍有失败或缺失项，不能视为全部恢复。':'请检查台账是否完整。';document.getElementById('auditStatus').textContent=status+' 扫描时间：'+new Date(a.scannedAt).toLocaleTimeString();
+    }
+    async function scanMigrationAudit(internal=false){if(auditScanning||(!internal&&cfBusy))return null;if(!cfConfig){cfStatus('请先连接 Cloudflare','err');return null;}auditScanning=true;const btn=document.getElementById('auditScanBtn');btn.disabled=true;document.getElementById('auditStatus').textContent='正在核对本地文件键及 R2 实际对象…';try{const [keys,inventory]=await Promise.all([auditLocalKeys(),cfFetch('/api/inventory').then(r=>r.json())]);auditSnapshot=buildMigrationAudit(state.data.batches,keys,inventory);renderMigrationAudit(auditSnapshot);return {audit:auditSnapshot,index:new Map(inventory.objects.filter(o=>o.size>0).map(o=>[o.key,o]))};}catch(e){auditSnapshot=null;document.getElementById('auditBody').replaceChildren();document.getElementById('auditStatus').textContent='扫描失败：'+e.message+'；请确认新 Worker 已部署。';return null;}finally{btn.disabled=false;auditScanning=false;}}
+    function exportAuditReport(){if(!auditSnapshot)return cfStatus('请先扫描迁移进度','err');const url=URL.createObjectURL(new Blob([JSON.stringify(auditSnapshot,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='历史素材迁移核对报告.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+    async function relinkAuditMedia(){if(cfBusy||auditScanning)return;const scan=await scanMigrationAudit();if(!scan)return;if(!confirm('仅将 R2 已存在且 ID 匹配的文件重新关联至本机台账？不会上传视频或删除文件。'))return;cfBusy=true;let n=0,failed=0;try{for(const b of state.data.batches)for(const v of b.videos||[])for(const slot of ['cover','main','raw']){const f=auditFields[slot],hit=auditMatch(scan.index,b,v,slot,f);if(!hit||hit.linked)continue;try{const result=await (await cfFetch('/api/media-link/'+hit.key.split('/').map(encodeURIComponent).join('/'))).json();v[f]=result.url;if(slot==='main'&&result.type?.startsWith('video/webm')&&!String(v.name).toLowerCase().endsWith('.webm'))v.cloudPreview=true;n++;}catch(e){failed++;} }saveWorkspaceData();await workspacePersistQueue;render();cfStatus(`关联 ${n} 个云端文件，失败 ${failed}；请核对后手动同步台账。`,failed?'err':'ok');}finally{cfBusy=false;await scanMigrationAudit();}}
+    async function resumeAuditMigration(){if(cfBusy||auditScanning)return;document.getElementById('migMode').value='preview';for(const id of ['migProduct','migRegion','migBatch'])document.getElementById(id).value='';await migrateLocalVideosToSupabase();}
     async function compressPreview(blob){
       if(blob.size<=800000)return blob;
       if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)throw Error('浏览器不支持压缩预览');
@@ -716,31 +763,31 @@
       }finally{clearTimeout(timer);cancelAnimationFrame(frame);if(rec&&rec.state!=='inactive')rec.stop();video.pause();video.removeAttribute('src');video.load();stream?.getTracks().forEach(t=>t.stop());if(ctx)await ctx.close().catch(()=>{});URL.revokeObjectURL(url);}
     }
     async function migrateLocalVideosToSupabase(){
-      if(!cfConfig||!cfChecked)return cfStatus('请先连接并检查新云端','err');if(cfBusy)return;
+      if(!cfConfig||!cfChecked)return cfStatus('请先连接并检查新云端','err');if(cfBusy||auditScanning)return;
       if(!confirm('确认已导入完整71批台账（或当前最新备份）？本次仅处理选定媒体，不会自动覆盖云端台账，也不会删除本地文件。'))return;
       const mode=document.getElementById('migMode').value,limit=Number(document.getElementById('migLimit').value);const product=document.getElementById('migProduct').value,region=document.getElementById('migRegion').value,batch=document.getElementById('migBatch').value;
       cfBusy=true;migrationStop=false;let good=0,bad=0,processed=0; migrationReport=[];
-      try{await refreshQuota();
+      try{const scan=await scanMigrationAudit(true);if(!scan)throw Error('无法校验 R2 文件清单，已停止以避免重复上传');migrationInventory=scan.index;const localKeys=new Set(await auditLocalKeys());await refreshQuota();
         outer:for(const b of state.data.batches){if(product&&b.product!==product||region&&b.region!==region||batch&&b.id!==batch)continue;
           for(const v of b.videos||[]){if(migrationStop||processed>=limit)break outer;
-            const isCloud=x=>typeof x==='string'&&x.startsWith(cfConfig.url+'/media/');
             const slots=[['thumbUrl','cover']];if(mode!=='cover')slots.push(['mainUrl','main']);
             const slotKey=slot=>mode+'|'+b.id+'|'+v.id+'|'+slot;
-            if(slots.every(([f,slot])=>isCloud(v[f])||failedSlots[slotKey(slot)]))continue;
+            const needed=([field,slot])=>{const hit=auditMatch(migrationInventory,b,v,slot,field);if(hit)return !hit.linked;return !failedSlots[slotKey(slot)]&&(localKeys.has(v.id+'::main')||(slot==='cover'&&String(v[field]||'').startsWith('data:')));};
+            if(!slots.some(needed))continue;
             processed++;
-            for(const [field,slot] of slots){if(migrationStop)break outer;if(isCloud(v[field])||failedSlots[slotKey(slot)])continue;
-              const ext=slot==='cover'?'jpg':((v.name||'').split('.').pop()||'mp4');const path=`migration/${encodeURIComponent(b.id)}/${encodeURIComponent(v.id)}_${slot}.${ext}`;const encoded=path.split('/').map(encodeURIComponent).join('/');
-              try{const existing=await (await cfFetch('/api/migration/'+encoded)).json();if(existing.url){v[field]=existing.url;if(slot==='main'&&existing.type?.startsWith('video/webm')&&!String(v.name).toLowerCase().endsWith('.webm'))v.cloudPreview=true;good++;continue;}
+            for(const [field,slot] of slots){if(migrationStop)break outer;if(!needed([field,slot]))continue;
+              const path=auditKeyFor(b,v,slot);const encoded=path.split('/').map(encodeURIComponent).join('/');
+              try{const hit=auditMatch(migrationInventory,b,v,slot,field);const existing=hit?await (await cfFetch('/api/media-link/'+hit.key.split('/').map(encodeURIComponent).join('/'))).json():null;if(existing?.url){v[field]=existing.url;if(slot==='main'&&existing.type?.startsWith('video/webm')&&!String(v.name).toLowerCase().endsWith('.webm'))v.cloudPreview=true;good++;continue;}
                 let blob;if(slot==='cover'){if((v[field]||'').startsWith('data:'))blob=dataUrlToBlob(v[field]);if(!blob){const main=await readLocalBlob(v.id,'main');if(main instanceof Blob)blob=(await inspectVideoBlob(main)).thumbBlob;}}else{blob=await readLocalBlob(v.id,'main');if(blob instanceof Blob&&mode==='preview'){const out=await compressPreview(blob);if(out!==blob)v.cloudPreview=true;blob=out;}}
                 if(!(blob instanceof Blob)||!blob.size)throw Error('本地文件不存在或封面无法生成');
-                const result=await (await cfFetch('/api/media/'+encoded,{method:'PUT',headers:{'Content-Type':blob.type||'application/octet-stream','X-File-Size':String(blob.size)},body:blob})).json();v[field]=result.url;good++;
+                const result=await (await cfFetch('/api/media/'+encoded,{method:'PUT',headers:{'Content-Type':blob.type||'application/octet-stream','X-File-Size':String(blob.size)},body:blob})).json();v[field]=result.url;const storedKey=auditUrlKey(result.url);if(storedKey)migrationInventory.set(storedKey,{key:storedKey,size:blob.size});delete failedSlots[slotKey(slot)];good++;
               }catch(e){bad++;const entry={batch:b.title,video:v.name,slot,error:e.message};migrationReport.push(entry);if(!e.message.includes('507'))recordMigFailure(slotKey(slot),entry);if(e.message.includes('507')){migrationStop=true;break;}}
               finally{saveWorkspaceData();await workspacePersistQueue;cfStatus(`迁移中：处理 ${processed} 条视频，成功/复用 ${good}，失败 ${bad}`,'busy');}
             }
             if(processed%10===0)await refreshQuota();
           }
         }
-      }catch(e){migrationReport.push({error:e.message});bad++;}finally{cfBusy=false;saveWorkspaceData();await workspacePersistQueue;render();await refreshQuota().catch(()=>{});cfStatus(`本轮结束：处理 ${processed} 条视频，成功/复用 ${good}，失败 ${bad}。进度已保存在本机。核对批次数后手动上传台账；可继续下一批。`,bad?'err':'ok');}
+      }catch(e){migrationReport.push({error:e.message});bad++;}finally{cfBusy=false;saveWorkspaceData();await workspacePersistQueue;render();await refreshQuota().catch(()=>{});cfStatus(`本轮结束：处理 ${processed} 条视频，成功/复用 ${good}，失败 ${bad}。进度已保存在本机。请查看总览核对剩余项目，再手动上传台账。`,bad?'err':'ok');migrationInventory=null;await scanMigrationAudit();}
     }
 
     /**
@@ -2439,6 +2486,7 @@
         try {
           const importedData = preserveLedgerSchema(JSON.parse(reader.result));
           state.data = importedData;
+          auditSnapshot=null;document.getElementById('auditBody').replaceChildren();document.getElementById('auditStatus').textContent='台账已更换，请重新扫描。';
           saveWorkspaceData();
           await workspacePersistQueue;
           render();
