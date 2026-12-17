@@ -522,6 +522,7 @@
       <div class="flex flex-wrap gap-2"><button onclick="resumeAuditMigration()" class="bg-emerald-600 text-white rounded-lg p-2 font-semibold">仅迁移剩余预览 / 封面</button><button onclick="relinkAuditMedia()" class="border rounded-lg p-2">关联已上传文件</button><button onclick="exportAuditReport()" class="border rounded-lg p-2">导出完整核对报告</button></div>
       <p class="text-amber-700">高清原片、合同模板、无台账关联的历史缓存单独统计，不自动上传或删除。只有当前台账中的封面与成片预览全部在 R2 存在且链接匹配，才显示预览恢复完成。</p>
     </section>
+    <section class="rounded-xl border border-indigo-200 bg-white p-4 space-y-3 text-xs"><h3 class="font-bold text-sm">视频质量检测与修复中心 · FFmpeg MP4</h3><p class="text-slate-600">在旧 GitHub 网站操作才能读取本地原片。先扫描已上传视频，再修复疑似静止项。单线程逐条编码；首次需要下载编码核心。抽样不能证明整条视频无异常。</p><p id="qualitySummary" class="font-semibold">尚未检测</p><label>每轮检测 / 修复数量 <select id="qualityLimit" class="border rounded p-1"><option>20</option><option>50</option><option>100</option><option value="100000">全部</option></select></label><div class="flex flex-wrap gap-2"><button onclick="runQuality('scan')" class="bg-indigo-600 text-white rounded p-2">扫描云端视频</button><button onclick="runQuality('repair')" class="bg-emerald-600 text-white rounded p-2">批量修复疑似卡死</button><button onclick="migrationStop=true" class="border rounded p-2">安全暂停</button><button onclick="qualityReset()" class="border rounded p-2">重新检测</button><button onclick="qualityExport()" class="border rounded p-2">导出检测报告</button></div><p id="qualityStatus" class="text-slate-600"></p><div id="qualityList" class="max-h-48 overflow-auto"></div></section>
     <div class="grid grid-cols-2 gap-2 text-xs">
       <button onclick="syncNowToSupabase(false)" class="border rounded-lg p-2">手动上传台账</button>
       <button onclick="bootFromSupabase(true)" class="border rounded-lg p-2">手动拉取云端</button>
@@ -652,7 +653,7 @@
       const dot=document.getElementById('supabaseSyncDot'); if(dot) dot.className='w-1.5 h-1.5 rounded-full '+(status==='ok'?'bg-emerald-500':status==='err'?'bg-rose-500':status==='busy'?'bg-amber-500':'bg-slate-300');
     }
     function cfStatus(msg,status=''){lastSupabaseError=status==='err'?msg:''; updateSupabaseBadge(msg,status); const el=document.getElementById('sbTestResult'); if(el) el.textContent=msg;}
-    function openSupabaseModal(){document.getElementById('sbUrl').value=cfConfig?.url||'';document.getElementById('sbAnonKey').value=cfConfig?.token||'';document.getElementById('supabaseModal').classList.remove('hidden'); fillMigrationFilters();document.getElementById('autoPreview').checked=localStorage.getItem('kol_cf_auto_preview')!=='0'; if(cfConfig)refreshQuota().catch(()=>{});}
+    function openSupabaseModal(){document.getElementById('sbUrl').value=cfConfig?.url||'';document.getElementById('sbAnonKey').value=cfConfig?.token||'';document.getElementById('supabaseModal').classList.remove('hidden'); fillMigrationFilters();qualityRender();document.getElementById('autoPreview').checked=localStorage.getItem('kol_cf_auto_preview')!=='0'; if(cfConfig)refreshQuota().catch(()=>{});}
     function closeSupabaseModal(){document.getElementById('supabaseModal').classList.add('hidden');}
     function clearSupabaseConfig(){cfConfig=null;cfChecked=false;cfRevision=null;sessionStorage.removeItem(CF_CFG);cfStatus('已断开；本地数据保留');}
     async function cfFetch(path,opts={}){
@@ -679,7 +680,7 @@
     async function syncNowToSupabase(isSilent=false){if(!cfConfig){openSupabaseModal();return false;}if(cfBusy)return false;
       if(!cfChecked){cfStatus('请先连接并检查云端，再手动上传','err');return false;}
       if(!isSilent && !confirm('将当前本机台账写入 Cloudflare？请确认不是示例数据，并已导出备份。'))return false;
-      if(state.data.batches.filter(b=>b.category==='kol').length<52||state.data.batches.filter(b=>b.category==='reedit').length<19){if(!confirm('当前批次数少于迁移前完整备份（52 KOL + 19 二剪）。如非主动删除，请取消并先恢复完整台账。确定仍要写入吗？'))return false;}
+      if(state.data.batches.filter(b=>b.category==='kol').length<52||state.data.batches.filter(b=>b.category==='reedit').length<10){if(!confirm('当前批次数少于迁移前完整备份（52 KOL + 10 二剪）。如非主动删除，请取消并先恢复完整台账。确定仍要写入吗？'))return false;}
       cfBusy=true;try{cfStatus('正在写入云端…','busy');const snapshot=JSON.stringify(state.data);
       const remote=await (await cfFetch('/api/ledger')).json();if(remote.revision!==cfRevision)throw Error('云端版本已变化，请导出备份后核对');
       if(remote.payload){const localIds=new Set(state.data.batches.map(b=>b.id));const missing=remote.payload.batches.filter(b=>!localIds.has(b.id));if(missing.length&&!confirm(`云端有 ${missing.length} 个当前本机没有的批次！取消可保留云端；只有确认是主动删除时才继续。`))throw Error('已取消覆盖，云端批次保留');}
@@ -724,7 +725,7 @@
     const auditFields={cover:'thumbUrl',main:'mainUrl',raw:'rawUrl'};
     function buildMigrationAudit(batches,keys,inventory){
       const index=new Map(inventory.objects.filter(o=>o.size>0).map(o=>[o.key,o]));const local=new Set(keys),used=new Set(),rows=[];let approx=0,unknownDuration=0;
-      for(const b of batches)for(const v of b.videos||[]){const item={batchId:b.id,batch:b.title,category:b.category,product:b.product||'未分类',region:b.region,videoId:v.id,video:v.name,slots:{}};for(const slot of ['cover','main','raw']){const field=auditFields[slot],key=v.id+'::'+(slot==='cover'?'main':slot);used.add(key);const hasLocal=local.has(key)||(slot==='cover'&&typeof v[field]==='string'&&v[field].startsWith('data:'));const hit=auditMatch(index,b,v,slot,field);const fail=failedSlots['preview|'+b.id+'|'+v.id+'|'+slot]||failedSlots['cover|'+b.id+'|'+v.id+'|'+slot]||failedSlots['original|'+b.id+'|'+v.id+'|'+slot];const relevant=slot!=='raw'||hasLocal||!!v.rawUrl||!!v.rawFileName||!!hit;const status=hit?(hit.linked?'linked':'unlinked'):!relevant?'not_required':fail?'failed':hasLocal?'pending':'missing';item.slots[slot]={status,local:hasLocal,cloudKey:hit?.key||null,error:hit?'':fail?.error||'',bytes:hit?index.get(hit.key).size:0};if(slot==='main'&&!hit&&hasLocal){const seconds=auditDuration(v.duration);if(seconds>0)approx+=seconds*398000/8;else unknownDuration++;}if(slot==='cover'&&!hit&&hasLocal)approx+=100000;}
+      for(const b of batches)for(const v of b.videos||[]){const item={batchId:b.id,batch:b.title,category:b.category,product:b.product||'未分类',region:b.region,videoId:v.id,video:v.name,slots:{}};for(const slot of ['cover','main','raw']){const field=auditFields[slot],key=v.id+'::'+(slot==='cover'?'main':slot);used.add(key);const hasLocal=local.has(key)||(slot==='cover'&&typeof v[field]==='string'&&v[field].startsWith('data:'));const hit=auditMatch(index,b,v,slot,field);const fail=failedSlots['preview|'+b.id+'|'+v.id+'|'+slot]||failedSlots['cover|'+b.id+'|'+v.id+'|'+slot]||failedSlots['original|'+b.id+'|'+v.id+'|'+slot];const relevant=slot!=='raw'||hasLocal||!!v.rawUrl||!!v.rawFileName||!!hit;const status=hit?(hit.linked?'linked':'unlinked'):!relevant?'not_required':fail?'failed':hasLocal?'pending':'missing';item.slots[slot]={status,local:hasLocal,cloudKey:hit?.key||null,error:hit?'':fail?.error||'',bytes:hit?index.get(hit.key).size:0};if(slot==='main'&&!hit&&hasLocal){const seconds=auditDuration(v.duration);if(seconds>0)approx+=seconds*614000/8;else unknownDuration++;}if(slot==='cover'&&!hit&&hasLocal)approx+=100000;}
         rows.push(item);
       }
       const orphanKeys=keys.filter(k=>!used.has(k)&&/::(?:main|raw)$/.test(k)),otherKeys=keys.filter(k=>!used.has(k)&&!/::(?:main|raw)$/.test(k));const count=(slot,status)=>rows.filter(r=>r.slots[slot].status===status).length;const ready=r=>['linked','unlinked'].includes(r.slots.cover.status)&&['linked','unlinked'].includes(r.slots.main.status);const linked=r=>r.slots.cover.status==='linked'&&r.slots.main.status==='linked';
@@ -735,36 +736,87 @@
     function auditText(parent,tag,text,cls=''){const node=document.createElement(tag);node.className=cls;node.textContent=text;parent.appendChild(node);return node;}
     function renderMigrationAudit(a){const root=document.getElementById('auditBody');root.replaceChildren();const t=a.totals,pc=t.videos?100*t.ready/t.videos:0;const title=auditText(root,'div',`${pc.toFixed(1)}% · ${t.ready}/${t.videos} 条封面及预览已在 R2`,'font-bold text-xl text-indigo-700');const bar=auditText(root,'div','','h-2 bg-slate-200 rounded overflow-hidden');const fill=auditText(bar,'div','','h-full bg-emerald-500');fill.style.width=pc+'%';const grid=auditText(root,'div','','grid grid-cols-2 sm:grid-cols-3 gap-2');for(const [label,value] of [['已完整关联',t.linked],['尚未完整恢复',t.videos-t.ready],['云端待关联',t.unlinked],['待迁移',t.pending],['失败待重试',t.failed],['本地缺失',t.missing],['本地缓存视频',t.localMain]]){const c=auditText(grid,'div','','p-2 bg-slate-50 rounded-lg border');auditText(c,'div',label,'text-slate-500');auditText(c,'div',String(value),'text-lg font-bold');}
       auditText(root,'p',`台账 ${a.counts.kol} 个 KOL / ${a.counts.reedit} 个二剪 / 共 ${a.counts.all} 批。封面 ${t.cover}/${t.videos} · 成片 ${t.main}/${t.videos}。状态可重叠，按视频计数。`,'text-slate-600');
-      if(a.counts.kol<52||a.counts.reedit<19)auditText(root,'p','注意：批次数少于迁移前备份（52 个 KOL + 19 个二剪），本看板仅统计当前台账。请先核对或导入完整 JSON，不要覆盖云端。','text-rose-700 font-semibold');
+      if(a.counts.kol<52||a.counts.reedit<10)auditText(root,'p','注意：批次数少于迁移前备份（52 个 KOL + 10 个二剪），本看板仅统计当前台账。请先核对或导入完整 JSON，不要覆盖云端。','text-rose-700 font-semibold');
       auditText(root,'p',`本机文件键 ${a.localKeyCount} 个；无当前台账关联的视频键 ${a.orphanKeys.length} 个；其他缓存键（含模板等）${a.otherKeys.length} 个。单独原片：本机 ${t.rawLocal} 条 / 云端 ${t.rawCloud} 条。预览恢复不等于高清原片全部上传。`,'text-slate-600');
       auditText(root,'p',`按目标码率粗估剩余可压缩媒体约 ${(a.estimatedRemainingBytes/1e9).toFixed(2)} GB（${a.unknownDuration} 条时长未知，不计入估算；未含缺失文件和额外原片）。云端已用 ${(a.cloudBytes/1e9).toFixed(3)} GB，剩余安全容量 ${Math.max(0,(a.cap-a.cloudBytes)/1e9).toFixed(3)} GB。`,'text-slate-600');
       for(const [name,x] of Object.entries(a.products)){const r=auditText(root,'div','','space-y-1');auditText(r,'div',`${name} · ${x.ready}/${x.total}`,'font-semibold');const b=auditText(r,'div','','h-1.5 bg-slate-200 rounded overflow-hidden');const f=auditText(b,'div','','h-full bg-indigo-500');f.style.width=(x.total?100*x.ready/x.total:0)+'%';}
       const details=document.createElement('details');root.appendChild(details);auditText(details,'summary','查看待处理 / 缺失 / 待关联明细（完整报告可下载）','cursor-pointer font-semibold text-indigo-700');const list=auditText(details,'div','','max-h-48 overflow-auto space-y-1 mt-2');const labels={pending:'待迁移',failed:'失败',missing:'本地缺失',unlinked:'待关联'};for(const r of a.rows){const issues=['cover','main'].filter(k=>labels[r.slots[k].status]);if(issues.length)auditText(list,'p',`${r.product} / ${r.batch} / ${r.video}：${issues.map(k=>(k==='cover'?'封面':'视频')+' '+labels[r.slots[k].status]+(r.slots[k].error?'（'+r.slots[k].error+'）':'')).join('；')}`,'border-b py-1 break-all');}
-      const status=(a.counts.kol<52||a.counts.reedit<19)?'当前台账少于迁移前备份，不能判定历史素材全部完成。':t.videos&&t.linked===t.videos?'当前台账预览恢复完成；仍需手动同步台账并在新站抽查播放。':t.ready===t.videos&&t.videos?'所有预览对象已存在，仍需关联链接。':t.pending?'仍有本地可恢复文件。':t.failed||t.missing?'当前仍有失败或缺失项，不能视为全部恢复。':'请检查台账是否完整。';document.getElementById('auditStatus').textContent=status+' 扫描时间：'+new Date(a.scannedAt).toLocaleTimeString();
+      const status=(a.counts.kol<52||a.counts.reedit<10)?'当前台账少于迁移前备份，不能判定历史素材全部完成。':t.videos&&t.linked===t.videos?'当前台账预览恢复完成；仍需手动同步台账并在新站抽查播放。':t.ready===t.videos&&t.videos?'所有预览对象已存在，仍需关联链接。':t.pending?'仍有本地可恢复文件。':t.failed||t.missing?'当前仍有失败或缺失项，不能视为全部恢复。':'请检查台账是否完整。';document.getElementById('auditStatus').textContent=status+' 扫描时间：'+new Date(a.scannedAt).toLocaleTimeString();
     }
     async function scanMigrationAudit(internal=false){if(auditScanning||(!internal&&cfBusy))return null;if(!cfConfig){cfStatus('请先连接 Cloudflare','err');return null;}auditScanning=true;const btn=document.getElementById('auditScanBtn');btn.disabled=true;document.getElementById('auditStatus').textContent='正在核对本地文件键及 R2 实际对象…';try{const [keys,inventory]=await Promise.all([auditLocalKeys(),cfFetch('/api/inventory').then(r=>r.json())]);auditSnapshot=buildMigrationAudit(state.data.batches,keys,inventory);renderMigrationAudit(auditSnapshot);return {audit:auditSnapshot,index:new Map(inventory.objects.filter(o=>o.size>0).map(o=>[o.key,o]))};}catch(e){auditSnapshot=null;document.getElementById('auditBody').replaceChildren();document.getElementById('auditStatus').textContent='扫描失败：'+e.message+'；请确认新 Worker 已部署。';return null;}finally{btn.disabled=false;auditScanning=false;}}
     function exportAuditReport(){if(!auditSnapshot)return cfStatus('请先扫描迁移进度','err');const url=URL.createObjectURL(new Blob([JSON.stringify(auditSnapshot,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='历史素材迁移核对报告.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
     async function relinkAuditMedia(){if(cfBusy||auditScanning)return;const scan=await scanMigrationAudit();if(!scan)return;if(!confirm('仅将 R2 已存在且 ID 匹配的文件重新关联至本机台账？不会上传视频或删除文件。'))return;cfBusy=true;let n=0,failed=0;try{for(const b of state.data.batches)for(const v of b.videos||[])for(const slot of ['cover','main','raw']){const f=auditFields[slot],hit=auditMatch(scan.index,b,v,slot,f);if(!hit||hit.linked)continue;try{const result=await (await cfFetch('/api/media-link/'+hit.key.split('/').map(encodeURIComponent).join('/'))).json();v[f]=result.url;if(slot==='main'&&result.type?.startsWith('video/webm')&&!String(v.name).toLowerCase().endsWith('.webm'))v.cloudPreview=true;n++;}catch(e){failed++;} }saveWorkspaceData();await workspacePersistQueue;render();cfStatus(`关联 ${n} 个云端文件，失败 ${failed}；请核对后手动同步台账。`,failed?'err':'ok');}finally{cfBusy=false;await scanMigrationAudit();}}
     async function resumeAuditMigration(){if(cfBusy||auditScanning)return;document.getElementById('migMode').value='preview';for(const id of ['migProduct','migRegion','migBatch'])document.getElementById(id).value='';await migrateLocalVideosToSupabase();}
-    async function compressPreview(blob){
-      if(blob.size<=800000)return blob;
-      if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)throw Error('浏览器不支持压缩预览');
-      const video=document.createElement('video');const url=URL.createObjectURL(blob);let ctx,stream,rec,timer,frame;
-      video.playsInline=true;video.preload='auto';video.src=url;
+    // Single-thread FFmpeg core, in an isolated worker; no canvas recording or real-time playback.
+    let encoderBusy=false;
+    const FF_CORE='https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm';
+    async function encodePreview(blob){
+      if(encoderBusy)throw Error('编码器正在使用，请逐条操作');
+      if(!(blob instanceof Blob)||!blob.size||blob.size>200e6)throw Error('原片为空或超过 200 MB 本机编码限制');
+      encoderBusy=true;let worker,url;
       try{
-        await new Promise((res,rej)=>{const t=setTimeout(()=>rej(Error('视频读取超时')),15000);video.onloadeddata=()=>{clearTimeout(t);res();};video.onerror=()=>{clearTimeout(t);rej(Error('视频格式无法解码'));};});
-        if(!Number.isFinite(video.duration)||video.duration<=0||video.duration>600)throw Error('视频时长不适合浏览器压缩');
-        const canvas=document.createElement('canvas');const ratio=Math.min(1,480/Math.max(video.videoWidth,video.videoHeight));canvas.width=Math.max(2,Math.floor(video.videoWidth*ratio/2)*2);canvas.height=Math.max(2,Math.floor(video.videoHeight*ratio/2)*2);const c=canvas.getContext('2d');c.drawImage(video,0,0,canvas.width,canvas.height);
-        stream=canvas.captureStream(20);ctx=new AudioContext();const src=ctx.createMediaElementSource(video);const dest=ctx.createMediaStreamDestination();src.connect(dest);for(const track of dest.stream.getAudioTracks())stream.addTrack(track);await ctx.resume();if(ctx.state!=='running')throw Error('音频权限未激活，请重新点击迁移');
-        const mime=['video/webm;codecs=vp8,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));if(!mime)throw Error('浏览器不支持 WebM 编码');
-        rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:350000,audioBitsPerSecond:48000});const chunks=[];
-        const result=new Promise((resolve,reject)=>{rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};rec.onstop=()=>resolve(new Blob(chunks,{type:'video/webm'}));rec.onerror=()=>reject(Error('压缩失败'));video.onended=()=>{if(rec.state!=='inactive')rec.stop();};timer=setTimeout(()=>{if(rec.state!=='inactive')rec.stop();reject(Error('压缩超时'));},(video.duration+20)*1000);});
-        const draw=()=>{if(video.ended||video.paused)return;c.drawImage(video,0,0,canvas.width,canvas.height);frame=requestAnimationFrame(draw);};rec.start(1000);await video.play();draw();const out=await result;if(!video.ended||!out.size)throw Error('预览未完整生成');return out.size<blob.size?out:blob;
-      }finally{clearTimeout(timer);cancelAnimationFrame(frame);if(rec&&rec.state!=='inactive')rec.stop();video.pause();video.removeAttribute('src');video.load();stream?.getTracks().forEach(t=>t.stop());if(ctx)await ctx.close().catch(()=>{});URL.revokeObjectURL(url);}
+        const script=`import createCore from '${FF_CORE}/ffmpeg-core.js';
+          self.onmessage=async e=>{let core;try{
+            const wasmURL='${FF_CORE}/ffmpeg-core.wasm';
+            core=await createCore({mainScriptUrlOrBlob:'${FF_CORE}/ffmpeg-core.js#'+btoa(JSON.stringify({wasmURL})),locateFile:p=>p.endsWith('.wasm')?wasmURL:p});
+            core.setLogger(()=>{});core.setProgress(()=>{});
+            core.FS.writeFile('input',new Uint8Array(e.data));
+            core.exec('-i','input','-map','0:v:0','-map','0:a:0?','-vf',"scale='min(480,iw)':'min(480,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,fps=24",'-c:v','libx264','-preset','veryfast','-crf','27','-maxrate','550k','-bufsize','1100k','-pix_fmt','yuv420p','-c:a','aac','-b:a','64k','-movflags','+faststart','output.mp4');
+            if(core.ret!==0)throw Error('FFmpeg exit '+core.ret);
+            const out=core.FS.readFile('output.mp4');self.postMessage({out},[out.buffer]);
+          }catch(e){self.postMessage({error:String(e.message||e)});}};`;
+        url=URL.createObjectURL(new Blob([script],{type:'text/javascript'}));worker=new Worker(url,{type:'module'});
+        const input=await blob.arrayBuffer();
+        return await new Promise((resolve,reject)=>{const t=setTimeout(()=>reject(Error('FFmpeg 编码超时（10分钟）')),600000);worker.onmessage=e=>{clearTimeout(t);if(e.data.error)reject(Error(e.data.error));else resolve(new Blob([e.data.out],{type:'video/mp4'}));};worker.onerror=e=>{clearTimeout(t);reject(Error('FFmpeg 加载/编码失败：'+(e.message||'检查 CDN 网络')));};worker.postMessage(input,[input]);});
+      }finally{worker?.terminate();if(url)URL.revokeObjectURL(url);encoderBusy=false;}
     }
+    // Sample decoded frames, not poster images. A static result is suspicious, not proof of corruption.
+    async function sampleVideo(blob){
+      const video=document.createElement('video'),url=URL.createObjectURL(blob);video.muted=true;video.playsInline=true;video.preload='auto';
+      const wait=(event,action)=>new Promise((resolve,reject)=>{const cleanup=()=>{clearTimeout(t);video.removeEventListener(event,ok);video.removeEventListener('error',bad);};const ok=()=>{cleanup();resolve();};const bad=()=>{cleanup();reject(Error('视频无法解码'));};const t=setTimeout(()=>{cleanup();reject(Error('视频解码/定位超时'));},15000);video.addEventListener(event,ok,{once:true});video.addEventListener('error',bad,{once:true});try{action();}catch(e){cleanup();reject(e);}});
+      try{await wait('loadeddata',()=>video.src=url);const duration=video.duration;if(!Number.isFinite(duration)||duration<=0||!video.videoWidth)throw Error('无法读取视频时长或画面');
+        const canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;const ctx=canvas.getContext('2d',{willReadFrequently:true});let prev=null,maxDiff=0;
+        for(const fraction of [.08,.22,.36,.50,.64,.78,.92]){const target=duration*fraction;if(Math.abs(video.currentTime-target)>.001)await wait('seeked',()=>video.currentTime=target);ctx.drawImage(video,0,0,64,64);const pixels=ctx.getImageData(0,0,64,64).data;if(prev){let sum=0;for(let i=0;i<pixels.length;i+=4)sum+=Math.abs(pixels[i]-prev[i])+Math.abs(pixels[i+1]-prev[i+1])+Math.abs(pixels[i+2]-prev[i+2]);maxDiff=Math.max(maxDiff,sum/(64*64*3));}prev=pixels;}
+        return {duration,motion:maxDiff,moving:maxDiff>=1.2};
+      }finally{video.removeAttribute('src');video.load();URL.revokeObjectURL(url);}
+    }
+    async function compressPreview(blob){
+      const out=await encodePreview(blob);if(!out.size)throw Error('编码结果为空');
+      const [src,dst]=await Promise.all([sampleVideo(blob),sampleVideo(out)]);
+      if(Math.abs(src.duration-dst.duration)>Math.max(.5,src.duration*.03))throw Error('压缩后时长异常，未上传');
+      if(src.moving&&!dst.moving)throw Error('压缩后画面疑似卡死，未上传');
+      return out;
+    }
+    const QUALITY_KEY='kol_cf_quality_v1';let quality={};try{quality=JSON.parse(localStorage.getItem(QUALITY_KEY)||'{}');}catch(_){}
+    function qualitySave(){try{localStorage.setItem(QUALITY_KEY,JSON.stringify(quality));}catch(_){} }
+    function qualityRender(){const rows=Object.values(quality),counts={normal:0,suspect:0,error:0,repaired:0};for(const x of rows)if(x.status in counts)counts[x.status]++;document.getElementById('qualitySummary').textContent=`正常 ${counts.normal} · 疑似静止 ${counts.suspect} · 无法检测 ${counts.error} · 已修复 ${counts.repaired}（本机历史检测记录，重新扫描可更新）`;const el=document.getElementById('qualityList');el.replaceChildren();for(const x of rows.filter(x=>x.status==='suspect'||x.status==='error')){const row=document.createElement('div');row.className='flex gap-2 items-center border-b py-1';const label=document.createElement('span');label.className='flex-1 break-all';label.textContent=x.name+' · '+x.status+' · '+(x.message||'');row.append(label);const btn=document.createElement('button');btn.textContent='重新编码';btn.className='border rounded p-1';btn.onclick=()=>runQuality('repair',x.key);row.append(btn);el.append(row);}}
+    async function runQuality(mode,onlyKey=null){
+      if(cfBusy||auditScanning||encoderBusy)return;if(!cfChecked)return cfStatus('请先连接云端','err');
+      if(mode==='repair'&&!confirm('从原浏览器本地原片重新编码疑似异常视频，验证后原地替换 R2 文件？不会删除本地原片。'))return;
+      cfBusy=true;migrationStop=false;let n=0,errors=0;
+      try{const scan=await scanMigrationAudit(true);if(!scan)throw Error('无法核对云端');const entries=[];for(const b of state.data.batches)for(const v of b.videos||[]){const hit=auditMatch(scan.index,b,v,'main','mainUrl');if(hit)entries.push({b,v,key:hit.key});}
+        const active=new Set(entries.map(e=>e.key));for(const k of Object.keys(quality))if(!active.has(k))delete quality[k];
+        const limit=Number(document.getElementById('qualityLimit').value);let processed=0;
+        for(const {b,v,key} of entries){if(migrationStop||processed>=limit)break;if(onlyKey&&key!==onlyKey)continue;
+          const obj=scan.index.get(key);const old=quality[key];if(mode==='scan'&&old?.etag===obj.etag&&['normal','suspect','repaired','error'].includes(old.status))continue;if(mode==='repair'&&!onlyKey&&(old?.status!=='suspect'||old?.repairAttempted))continue;
+          processed++;const entry={key,name:b.title+' / '+v.name,etag:obj.etag,status:'error',repairAttempted:mode==='repair'};
+          document.getElementById('qualityStatus').textContent=`${mode==='scan'?'检测':'修复'}中 ${processed} · ${v.name}`;
+          try{
+            if(mode==='scan'){const link=await (await cfFetch('/api/media-link/'+key.split('/').map(encodeURIComponent).join('/'))).json();const r=await fetch(link.url,{cache:'no-store'});if(!r.ok)throw Error('云端读取失败 HTTP '+r.status);const info=await sampleVideo(await r.blob());entry.status=info.moving?'normal':'suspect';entry.message=info.moving?'抽样画面有变化':'抽样画面静止，可能是原片本身静止';}
+            else{const original=await readLocalBlob(v.id,'main');if(!(original instanceof Blob))throw Error('当前站点没有本地原片，请在旧 GitHub 网站操作');const src=await sampleVideo(original);if(!src.moving){entry.status='suspect';entry.message='原片抽样亦静止，未替换';quality[key]=entry;qualitySave();continue;}
+              const out=await compressPreview(original);if(!(await sampleVideo(out)).moving)throw Error('新预览验证未通过');const result=await (await cfFetch('/api/repair/'+key.split('/').map(encodeURIComponent).join('/'),{method:'PUT',headers:{'Content-Type':'video/mp4','X-File-Size':String(out.size),'X-Expected-Etag':obj.etag||''},body:out})).json();v.mainUrl=result.url;v.cloudPreview=true;entry.etag=result.etag;entry.status='repaired';entry.message='已验证并原地替换';saveWorkspaceData();await workspacePersistQueue;}
+            n++;
+          }catch(e){errors++;entry.status=mode==='repair'&&old?.status==='suspect'?'suspect':'error';entry.message=e.message;if(e.message.includes('507'))migrationStop=true;}
+          quality[key]=entry;qualitySave();qualityRender();
+        }
+      }catch(e){document.getElementById('qualityStatus').textContent=e.message;return;}finally{cfBusy=false;qualitySave();qualityRender();render();await refreshQuota().catch(()=>{});}
+      document.getElementById('qualityStatus').textContent=`本轮完成：处理成功 ${n}，异常/失败 ${errors}。检测为抽样结果；修复后请核对并手动同步台账。`;
+    }
+    function qualityReset(){if(cfBusy)return;if(confirm('清空本机检测结果重新扫描？不会删除任何视频。')){quality={};qualitySave();qualityRender();}}
+    function qualityExport(){const u=URL.createObjectURL(new Blob([JSON.stringify(quality,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='视频质量检测报告.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
     async function migrateLocalVideosToSupabase(){
       if(!cfConfig||!cfChecked)return cfStatus('请先连接并检查新云端','err');if(cfBusy||auditScanning)return;
-      if(!confirm('确认已导入完整71批台账（或当前最新备份）？本次仅处理选定媒体，不会自动覆盖云端台账，也不会删除本地文件。'))return;
+      if(!confirm('确认已导入当前62批台账（或当前最新备份）？本次仅处理选定媒体，不会自动覆盖云端台账，也不会删除本地文件。'))return;
       const mode=document.getElementById('migMode').value,limit=Number(document.getElementById('migLimit').value);const product=document.getElementById('migProduct').value,region=document.getElementById('migRegion').value,batch=document.getElementById('migBatch').value;
       cfBusy=true;migrationStop=false;let good=0,bad=0,processed=0; migrationReport=[];
       try{const scan=await scanMigrationAudit(true);if(!scan)throw Error('无法校验 R2 文件清单，已停止以避免重复上传');migrationInventory=scan.index;const localKeys=new Set(await auditLocalKeys());await refreshQuota();
@@ -2349,7 +2401,7 @@
           }
         }
         if (blob && blob.size > 0) {
-          const packedName=blob.type.startsWith('video/webm')?fileName.replace(/\.[^.]+$/,'')+'.webm':fileName;
+          const packedName=blob.type.startsWith('video/webm')?fileName.replace(/\.[^.]+$/,'')+'.webm':blob.type==='video/mp4'?fileName.replace(/\.[^.]+$/,'')+'.mp4':fileName;
           rootFolder.file(`${prefix}_${packedName}`, blob);
           packedVideoCount++;
         } else {
